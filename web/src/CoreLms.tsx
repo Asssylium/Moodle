@@ -1,4 +1,5 @@
 import {useEffect, useState, type FormEvent} from 'react'
+import CourseContent from './CourseContent'
 
 type User = {id: number; email: string; displayName: string; role: string}
 type Course = {id: number; title: string; summary: string; enrolmentRole: string | null}
@@ -26,6 +27,7 @@ export default function CoreLms({onShowAi}: {onShowAi: () => void}) {
   const [bootstrapKey, setBootstrapKey] = useState('')
   const [showBootstrap, setShowBootstrap] = useState(false)
   const [courses, setCourses] = useState<Course[]>([])
+  const [selectedCourseId, setSelectedCourseId] = useState<number | null>(null)
   const [users, setUsers] = useState<User[]>([])
   const [revision, setRevision] = useState(0)
   const [title, setTitle] = useState('')
@@ -113,15 +115,18 @@ export default function CoreLms({onShowAi}: {onShowAi: () => void}) {
       <div className="session-bar"><span>{session.user.displayName} · {session.user.role}</span>
         <button type="button" onClick={() => void perform(async () => {
           await request<void>('/api/lms/logout', 'POST', session.token)
-          setSession(null); setCourses([]); setUsers([]); setMessage('Signed out.')
+          setSession(null); setCourses([]); setUsers([]); setSelectedCourseId(null); setMessage('Signed out.')
         })}>Sign out</button></div>
-      <section className="panel">
+      {selectedCourseId !== null ?
+        <CourseContent key={selectedCourseId} courseId={selectedCourseId} token={session.token}
+          onBack={() => setSelectedCourseId(null)} /> : <section className="panel">
         <h2>{session.user.role === 'admin' ? 'All courses' : 'My courses'} <span className="count">{courses.length}</span></h2>
         {courses.length ? <ul className="course-list">{courses.map(course => <li key={course.id}>
           <strong>{course.title}</strong>{course.enrolmentRole && <span className="badge enabled">{course.enrolmentRole}</span>}
           {course.summary && <p>{course.summary}</p>}
+          <button className="link-button" type="button" onClick={() => setSelectedCourseId(course.id)}>Open content</button>
         </li>)}</ul> : <p>No courses yet.</p>}
-      </section>
+      </section>}
       {session.user.role === 'admin' && <div className="core-grid">
         <section className="panel"><h2>Create course</h2>
           <form className="stack-form" onSubmit={event => {event.preventDefault(); void perform(async () => {

@@ -76,8 +76,37 @@ public static class CoreLmsEndpoints {
                 return await repository.EnrolAsync(id, request, ct) ? Results.NoContent() : Results.NotFound();
             } catch (ArgumentException error) { return Results.BadRequest(new { message = error.Message }); }
         });
+        lms.MapGet("/courses/{id:int}/content", async (int id, HttpContext context,
+            CourseContentRepository repository, CancellationToken ct) => {
+            var content = await repository.GetAsync(id, User(context), ct);
+            return content is null ? Results.NotFound() : Results.Ok(content);
+        });
+        lms.MapPost("/courses/{id:int}/sections", async (int id, HttpContext context,
+            SectionRequest request, CourseContentRepository repository, IConfiguration configuration, CancellationToken ct) => {
+            if (!CanAuthor(context) || !configuration.GetValue<bool>("Migration:EnableWrites")) return Results.StatusCode(403);
+            try {
+                var sectionId = await repository.CreateSectionAsync(id, User(context), request, ct);
+                return sectionId is int created ? Results.Created($"/api/lms/courses/{id}/content", new { id = created }) : Results.NotFound();
+            } catch (ArgumentException error) { return Results.BadRequest(new { message = error.Message }); }
+        });
+        lms.MapPost("/sections/{id:int}/pages", async (int id, HttpContext context,
+            PageRequest request, CourseContentRepository repository, IConfiguration configuration, CancellationToken ct) => {
+            if (!CanAuthor(context) || !configuration.GetValue<bool>("Migration:EnableWrites")) return Results.StatusCode(403);
+            try {
+                var pageId = await repository.CreatePageAsync(id, User(context), request, ct);
+                return pageId is int created ? Results.Json(new { id = created }, statusCode: 201) : Results.NotFound();
+            } catch (ArgumentException error) { return Results.BadRequest(new { message = error.Message }); }
+        });
+        lms.MapPatch("/pages/{id:int}", async (int id, HttpContext context,
+            PageRequest request, CourseContentRepository repository, IConfiguration configuration, CancellationToken ct) => {
+            if (!CanAuthor(context) || !configuration.GetValue<bool>("Migration:EnableWrites")) return Results.StatusCode(403);
+            try {
+                return await repository.UpdatePageAsync(id, User(context), request, ct) ? Results.NoContent() : Results.NotFound();
+            } catch (ArgumentException error) { return Results.BadRequest(new { message = error.Message }); }
+        });
     }
 
     private static LmsUser User(HttpContext context) => (LmsUser)context.Items["lmsUser"]!;
     private static bool IsAdmin(HttpContext context) => User(context).Role == "admin";
+    private static bool CanAuthor(HttpContext context) => User(context).Role is "admin" or "teacher";
 }
