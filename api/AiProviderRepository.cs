@@ -129,7 +129,9 @@ public sealed class AiProviderRepository(IConfiguration configuration) {
         string oldConfig;
         await using (var read = connection.CreateCommand()) {
             read.Transaction = transaction;
-            read.CommandText = $"SELECT name, provider, config FROM {tableName} WHERE id = @id";
+            read.CommandText = configuration["Moodle:DatabaseProvider"]?.ToLowerInvariant() is "sqlserver" or "sqlsrv"
+                ? $"SELECT name, provider, config FROM {tableName} WITH (UPDLOCK, ROWLOCK) WHERE id = @id"
+                : $"SELECT name, provider, config FROM {tableName} WHERE id = @id FOR UPDATE";
             AddParameter(read, "@id", id);
             await using var reader = await read.ExecuteReaderAsync(cancellationToken);
             if (!await reader.ReadAsync(cancellationToken)) {
