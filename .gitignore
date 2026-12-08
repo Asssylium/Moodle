@@ -2,3 +2,5 @@ api/bin/
 api/obj/
 web/node_modules/
 web/dist/
+tests/**/bin/
+tests/**/obj/

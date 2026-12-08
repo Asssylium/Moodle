@@ -4,32 +4,36 @@ This repository starts a **staged replacement** of the Moodle PHP application. I
 
 ## First vertical slice: AI provider configuration
 
-- `api/` is an ASP.NET Core 10 API. It reads the existing Moodle `ai_providers` table using MySQL/MariaDB or PostgreSQL. It does **not** alter the database.
-- `web/` is a React + TypeScript UI for browsing existing AI providers and their action status.
-- The API exposes configuration **field names only**, never provider credential values or action-setting values.
-- Moodle's `public/ai/configure.php` remains the working edit flow until provider-specific forms, validation, permissions and updates are fully ported.
+- `api/` is an ASP.NET Core 10 API for the existing Moodle `ai_providers` table. It supports MySQL/MariaDB, PostgreSQL, and SQL Server.
+- `web/` is a React + TypeScript UI for browsing providers, creating instances of built-in provider types, and updating names and supported configuration fields.
+- The API never returns provider credential values. Blank secret fields on update preserve the existing values. Unknown configuration keys are preserved.
+- Writes require an explicit opt-in and should only be used against a test database until identity, capability checks, and plugin parity are complete.
+- Moodle's `public/ai/configure.php` remains the production edit flow until provider-specific forms, permissions, and action settings are fully ported and verified.
 
 ### Local setup
 
-Use a read-only database account for this initial slice. Set these environment variables for the API:
+Start with a read-only account and a non-production copy of the Moodle database. Set these environment variables for the API:
 
 | Variable | Meaning |
 | --- | --- |
 | `Migration__AdminApiKey` | Temporary migration-only administrator key; required for every `/api/ai` request. |
 | `ConnectionStrings__Moodle` | Connection string to the existing Moodle database. |
-| `Moodle__DatabaseProvider` | `mysql`, `mariadb`, or `postgresql`. |
+| `Moodle__DatabaseProvider` | `mysql`, `mariadb`, `postgresql`, or `sqlserver`. |
 | `Moodle__TablePrefix` | Existing Moodle table prefix (defaults to `mdl_`). |
+| `Migration__EnableWrites` | `true` to enable provider create/update on the test database; defaults to `false`. |
 
 Run `dotnet run --project api --launch-profile http` from the repository root. In another terminal, run `npm install` and `npm run dev` from `web`. The Vite dev server proxies `/api` to `http://localhost:5080`.
 
-The key is entered into the UI and kept only in React state. For a deployed system, replace this temporary key with a migrated identity and capability system before enabling writes. Do not expose the dev server or API publicly.
+The key is entered into the UI and kept only in React state. The API allows create/update only for built-in provider types known to this migration, checks plugin installation on create, validates required fields and rate limits, and rejects stale edits. It never changes the provider's enabled state or existing action settings. For a deployed system, replace this temporary key with a migrated identity and capability system before enabling writes. Do not expose the dev server or API publicly.
+
+Run `dotnet test tests/MoodleMigration.Api.Tests/MoodleMigration.Api.Tests.csproj` to check schema validation and secret redaction. Run `npm run build` and `npm run lint` from `web` to verify the frontend.
 
 ### Migration order
 
 1. Inventory the current database engine, table prefix, plugins, customizations, authentication methods, and all active user flows. Freeze parity requirements and build a representative test dataset.
 2. Implement .NET identity, roles/capabilities, audit logging, and data access against existing Moodle data. Verify existing accounts and permissions before opening write endpoints.
-3. Port the AI provider form schema and validation for every enabled provider plugin, then implement create/update/delete with parity tests against Moodle's manager and hooks. Move `public/ai/configure.php` traffic only after those tests pass.
+3. Port remaining provider plugins, action settings, Moodle authentication and capabilities, then verify create/update behavior against Moodle's manager and hooks. Move `public/ai/configure.php` traffic only after parity and integration tests pass.
 4. Port the rest of AI administration, then courses, enrolment, activities, files, grades, messaging, reports, and plugin integrations as separate vertical slices. Preserve legacy routes or redirect them deliberately.
 5. Reconcile data and behavior, run end-to-end acceptance tests, and only then retire PHP. Keep a rollback path and a verified backup throughout cutover.
 
-**Current limitations:** this slice is read-only; it does not replace Moodle authentication, provider forms, plugin hooks, action settings, or other Moodle modules. SQL Server support is not included yet. No database connection is included in this repository, so integration with live Moodle data requires the environment variables above and a test database.
+**Current limitations:** this slice is not a full Moodle conversion. It does not replace Moodle authentication, custom provider plugins, action settings, course and grade flows, or the other Moodle modules. There is no database connection in this repository, so live-data integration and write behavior have not been verified against a Moodle installation. Production writes must remain disabled until that work is complete.

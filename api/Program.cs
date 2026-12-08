@@ -41,6 +41,9 @@ ai.AddEndpointFilter((context, next) => {
 ai.MapGet("/providers", async (AiProviderRepository repository, CancellationToken cancellationToken) =>
     Results.Ok(await repository.ListAsync(cancellationToken)));
 
+ai.MapGet("/provider-types", (IConfiguration configuration) =>
+    Results.Ok(AiProviderSchema.GetTypes(configuration.GetValue<bool>("Migration:EnableWrites"))));
+
 ai.MapGet("/providers/{id:int}", async (int id, AiProviderRepository repository, CancellationToken cancellationToken) => {
     if (id <= 0) {
         return Results.BadRequest();
@@ -48,6 +51,43 @@ ai.MapGet("/providers/{id:int}", async (int id, AiProviderRepository repository,
 
     var provider = await repository.GetAsync(id, cancellationToken);
     return provider is null ? Results.NotFound() : Results.Ok(provider);
+});
+
+ai.MapGet("/providers/{id:int}/edit", async (int id, AiProviderRepository repository, CancellationToken cancellationToken) => {
+    if (id <= 0) return Results.BadRequest();
+    var provider = await repository.GetEditAsync(id, cancellationToken);
+    return provider is null ? Results.NotFound() : Results.Ok(provider);
+});
+
+ai.MapPatch("/providers/{id:int}", async (int id, AiProviderUpdate update, AiProviderRepository repository,
+    IConfiguration configuration, CancellationToken cancellationToken) => {
+    if (!configuration.GetValue<bool>("Migration:EnableWrites")) {
+        return Results.Problem("Writes are disabled. Set Migration__EnableWrites only for a test database.", statusCode: 403);
+    }
+
+    try {
+        var status = await repository.UpdateAsync(id, update, cancellationToken);
+        return status switch {
+            ProviderSaveStatus.Saved => Results.NoContent(),
+            ProviderSaveStatus.NotFound => Results.NotFound(),
+            _ => Results.Conflict(new { message = "This provider changed since it was loaded. Reload and try again." }),
+        };
+    } catch (AiProviderValidationException exception) {
+        return Results.BadRequest(new { message = exception.Message });
+    }
+});
+
+ai.MapPost("/providers", async (AiProviderCreate request, AiProviderRepository repository,
+    IConfiguration configuration, CancellationToken cancellationToken) => {
+    if (!configuration.GetValue<bool>("Migration:EnableWrites")) {
+        return Results.Problem("Writes are disabled. Set Migration__EnableWrites only for a test database.", statusCode: 403);
+    }
+    try {
+        var id = await repository.CreateAsync(request, cancellationToken);
+        return Results.Created($"/api/ai/providers/{id}", new { id });
+    } catch (AiProviderValidationException exception) {
+        return Results.BadRequest(new { message = exception.Message });
+    }
 });
 
 app.Run();
