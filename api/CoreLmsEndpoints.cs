@@ -190,6 +190,51 @@ public static class CoreLmsEndpoints {
             return await repository.SetPublishedAsync(id, User(context), request.IsPublished, ct)
                 ? Results.NoContent() : Results.NotFound();
         });
+        lms.MapGet("/courses/{id:int}/quizzes", async (int id, HttpContext context,
+            QuizRepository repository, CancellationToken ct) => {
+            var quizzes = await repository.ListAsync(id, User(context), ct);
+            return quizzes is null ? Results.NotFound() : Results.Ok(quizzes);
+        });
+        lms.MapGet("/quizzes/{id:int}", async (int id, HttpContext context,
+            QuizRepository repository, CancellationToken ct) => {
+            var quiz = await repository.GetAsync(id, User(context), ct);
+            return quiz is null ? Results.NotFound() : Results.Ok(quiz);
+        });
+        lms.MapPost("/sections/{id:int}/quizzes", async (int id, HttpContext context,
+            QuizCreateRequest request, QuizRepository repository, IConfiguration configuration, CancellationToken ct) => {
+            if (!CanAuthor(context) || !configuration.GetValue<bool>("Migration:EnableWrites")) return Results.StatusCode(403);
+            try {
+                var quizId = await repository.CreateAsync(id, User(context), request, ct);
+                return quizId is int created ? Results.Json(new { id = created }, statusCode: 201) : Results.NotFound();
+            } catch (ArgumentException error) { return Results.BadRequest(new { message = error.Message }); }
+        });
+        lms.MapPost("/quizzes/{id:int}/questions", async (int id, HttpContext context,
+            QuizQuestionRequest request, QuizRepository repository, IConfiguration configuration, CancellationToken ct) => {
+            if (!CanAuthor(context) || !configuration.GetValue<bool>("Migration:EnableWrites")) return Results.StatusCode(403);
+            try {
+                var questionId = await repository.AddQuestionAsync(id, User(context), request, ct);
+                return questionId is int created ? Results.Json(new { id = created }, statusCode: 201) : Results.NotFound();
+            } catch (ArgumentException error) { return Results.BadRequest(new { message = error.Message }); }
+        });
+        lms.MapPatch("/quizzes/{id:int}/publication", async (int id, HttpContext context,
+            QuizPublicationRequest request, QuizRepository repository, IConfiguration configuration, CancellationToken ct) => {
+            if (!CanAuthor(context) || !configuration.GetValue<bool>("Migration:EnableWrites")) return Results.StatusCode(403);
+            return await repository.PublishAsync(id, User(context), request.IsPublished, ct)
+                ? Results.NoContent() : Results.Conflict(new { message = "Quiz needs a question, must have no attempts, and requires course-author access." });
+        });
+        lms.MapPost("/quizzes/{id:int}/attempt", async (int id, HttpContext context,
+            QuizAttemptRequest request, QuizRepository repository, IConfiguration configuration, CancellationToken ct) => {
+            if (User(context).Role != "student" || !configuration.GetValue<bool>("Migration:EnableWrites"))
+                return Results.StatusCode(403);
+            try {
+                var result = await repository.SubmitAsync(id, User(context), request, ct);
+                return result.Status switch {
+                    QuizSubmitStatus.Saved => Results.Ok(result.Result),
+                    QuizSubmitStatus.AlreadyAttempted => Results.Conflict(new { message = "This quiz was already submitted." }),
+                    _ => Results.NotFound(),
+                };
+            } catch (ArgumentException error) { return Results.BadRequest(new { message = error.Message }); }
+        });
     }
 
     private static LmsUser User(HttpContext context) => (LmsUser)context.Items["lmsUser"]!;

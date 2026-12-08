@@ -2,6 +2,7 @@ import {useEffect, useState, type FormEvent} from 'react'
 import Assignments from './Assignments'
 import Gradebook from './Gradebook'
 import CourseFiles from './CourseFiles'
+import Quizzes from './Quizzes'
 
 type Page = {id: number; sectionId: number; title: string; body: string; isPublished: boolean}
 type Section = {id: number; title: string; pages: Page[]}
@@ -119,6 +120,7 @@ export default function CourseContent({courseId, token, onBack}: {
       </div>}
       <Assignments courseId={courseId} token={token} sections={content.sections} />
       <CourseFiles courseId={courseId} token={token} canAuthor={content.canAuthor} />
+      <Quizzes courseId={courseId} token={token} canAuthor={content.canAuthor} sections={content.sections} />
       <Gradebook courseId={courseId} token={token} />
     </>}
   </section>

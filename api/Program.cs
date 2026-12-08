@@ -10,6 +10,7 @@ builder.Services.AddSingleton<CourseContentRepository>();
 builder.Services.AddSingleton<AssignmentRepository>();
 builder.Services.AddSingleton<GradebookRepository>();
 builder.Services.AddSingleton<CourseFileRepository>();
+builder.Services.AddSingleton<QuizRepository>();
 builder.Services.Configure<Microsoft.AspNetCore.Http.Features.FormOptions>(options =>
     options.MultipartBodyLengthLimit = 11 * 1024 * 1024);
 builder.Services.AddRateLimiter(options => options.AddPolicy("auth", context =>
