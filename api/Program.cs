@@ -8,6 +8,10 @@ builder.Services.AddSingleton<AiProviderRepository>();
 builder.Services.AddSingleton<CoreLmsRepository>();
 builder.Services.AddSingleton<CourseContentRepository>();
 builder.Services.AddSingleton<AssignmentRepository>();
+builder.Services.AddSingleton<GradebookRepository>();
+builder.Services.AddSingleton<CourseFileRepository>();
+builder.Services.Configure<Microsoft.AspNetCore.Http.Features.FormOptions>(options =>
+    options.MultipartBodyLengthLimit = 11 * 1024 * 1024);
 builder.Services.AddRateLimiter(options => options.AddPolicy("auth", context =>
     RateLimitPartition.GetFixedWindowLimiter(context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
         _ => new FixedWindowRateLimiterOptions {

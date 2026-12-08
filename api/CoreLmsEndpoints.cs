@@ -152,6 +152,44 @@ public static class CoreLmsEndpoints {
                     ? Results.NoContent() : Results.NotFound();
             } catch (ArgumentException error) { return Results.BadRequest(new { message = error.Message }); }
         });
+        lms.MapGet("/courses/{id:int}/gradebook", async (int id, HttpContext context,
+            GradebookRepository repository, CancellationToken ct) => {
+            var gradebook = await repository.GetAsync(id, User(context), ct);
+            return gradebook is null ? Results.NotFound() : Results.Ok(gradebook);
+        });
+        lms.MapGet("/courses/{id:int}/files", async (int id, HttpContext context,
+            CourseFileRepository repository, CancellationToken ct) => {
+            var files = await repository.ListAsync(id, User(context), ct);
+            return files is null ? Results.NotFound() : Results.Ok(files);
+        });
+        lms.MapGet("/files/{id:int}/download", async (int id, HttpContext context,
+            CourseFileRepository repository, CancellationToken ct) => {
+            var file = await repository.DownloadAsync(id, User(context), ct);
+            if (file is null) return Results.NotFound();
+            context.Response.Headers.XContentTypeOptions = "nosniff";
+            return Results.File(file.Content, "application/octet-stream", file.FileName);
+        });
+        lms.MapPost("/courses/{id:int}/files", async (int id, HttpContext context,
+            CourseFileRepository repository, IConfiguration configuration, CancellationToken ct) => {
+            if (!CanAuthor(context) || !configuration.GetValue<bool>("Migration:EnableWrites")) return Results.StatusCode(403);
+            if (!context.Request.HasFormContentType || context.Request.ContentLength > 11 * 1024 * 1024)
+                return Results.BadRequest(new { message = "Upload a multipart file of at most 10 MB." });
+            try {
+                var form = await context.Request.ReadFormAsync(ct);
+                var file = form.Files.GetFile("file");
+                if (file is null) return Results.BadRequest(new { message = "Choose a file." });
+                var published = bool.TryParse(form["isPublished"], out var value) && value;
+                var fileId = await repository.UploadAsync(id, User(context), file, published, ct);
+                return fileId is int created ? Results.Json(new { id = created }, statusCode: 201) : Results.NotFound();
+            } catch (ArgumentException error) { return Results.BadRequest(new { message = error.Message }); }
+              catch (InvalidDataException) { return Results.BadRequest(new { message = "Multipart upload is too large or invalid." }); }
+        });
+        lms.MapPatch("/files/{id:int}/publication", async (int id, HttpContext context,
+            FilePublicationRequest request, CourseFileRepository repository, IConfiguration configuration, CancellationToken ct) => {
+            if (!CanAuthor(context) || !configuration.GetValue<bool>("Migration:EnableWrites")) return Results.StatusCode(403);
+            return await repository.SetPublishedAsync(id, User(context), request.IsPublished, ct)
+                ? Results.NoContent() : Results.NotFound();
+        });
     }
 
     private static LmsUser User(HttpContext context) => (LmsUser)context.Items["lmsUser"]!;
