@@ -7,6 +7,7 @@ var builder = WebApplication.CreateBuilder(args);
 builder.Services.AddSingleton<AiProviderRepository>();
 builder.Services.AddSingleton<CoreLmsRepository>();
 builder.Services.AddSingleton<CourseContentRepository>();
+builder.Services.AddSingleton<AssignmentRepository>();
 builder.Services.AddRateLimiter(options => options.AddPolicy("auth", context =>
     RateLimitPartition.GetFixedWindowLimiter(context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
         _ => new FixedWindowRateLimiterOptions {

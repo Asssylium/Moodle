@@ -104,6 +104,54 @@ public static class CoreLmsEndpoints {
                 return await repository.UpdatePageAsync(id, User(context), request, ct) ? Results.NoContent() : Results.NotFound();
             } catch (ArgumentException error) { return Results.BadRequest(new { message = error.Message }); }
         });
+        lms.MapGet("/courses/{id:int}/assignments", async (int id, HttpContext context,
+            AssignmentRepository repository, CancellationToken ct) => {
+            var assignments = await repository.ListAsync(id, User(context), ct);
+            return assignments is null ? Results.NotFound() : Results.Ok(assignments);
+        });
+        lms.MapPost("/sections/{id:int}/assignments", async (int id, HttpContext context,
+            AssignmentRequest request, AssignmentRepository repository, IConfiguration configuration, CancellationToken ct) => {
+            if (!CanAuthor(context) || !configuration.GetValue<bool>("Migration:EnableWrites")) return Results.StatusCode(403);
+            try {
+                var assignmentId = await repository.CreateAsync(id, User(context), request, ct);
+                return assignmentId is int created ? Results.Json(new { id = created }, statusCode: 201) : Results.NotFound();
+            } catch (ArgumentException error) { return Results.BadRequest(new { message = error.Message }); }
+        });
+        lms.MapPatch("/assignments/{id:int}", async (int id, HttpContext context,
+            AssignmentRequest request, AssignmentRepository repository, IConfiguration configuration, CancellationToken ct) => {
+            if (!CanAuthor(context) || !configuration.GetValue<bool>("Migration:EnableWrites")) return Results.StatusCode(403);
+            try {
+                return await repository.UpdateAsync(id, User(context), request, ct) ? Results.NoContent() : Results.NotFound();
+            } catch (ArgumentException error) { return Results.BadRequest(new { message = error.Message }); }
+        });
+        lms.MapPut("/assignments/{id:int}/submission", async (int id, HttpContext context,
+            SubmissionRequest request, AssignmentRepository repository, IConfiguration configuration, CancellationToken ct) => {
+            if (User(context).Role != "student" || !configuration.GetValue<bool>("Migration:EnableWrites"))
+                return Results.StatusCode(403);
+            try {
+                return await repository.SubmitAsync(id, User(context), request, ct) switch {
+                    SubmissionSaveStatus.Saved => Results.NoContent(),
+                    SubmissionSaveStatus.NotFound => Results.NotFound(),
+                    SubmissionSaveStatus.Closed => Results.Conflict(new { message = "Assignment due date has passed." }),
+                    _ => Results.Conflict(new { message = "Graded submissions cannot be changed." }),
+                };
+            } catch (ArgumentException error) { return Results.BadRequest(new { message = error.Message }); }
+        });
+        lms.MapGet("/assignments/{id:int}/submissions", async (int id, HttpContext context,
+            AssignmentRepository repository, CancellationToken ct) => {
+            if (!CanAuthor(context)) return Results.StatusCode(403);
+            var submissions = await repository.SubmissionsAsync(id, User(context), ct);
+            return submissions is null ? Results.NotFound() : Results.Ok(submissions);
+        });
+        lms.MapPatch("/assignments/{id:int}/submissions/{studentId:int}/grade", async (int id, int studentId,
+            HttpContext context, GradeRequest request, AssignmentRepository repository,
+            IConfiguration configuration, CancellationToken ct) => {
+            if (!CanAuthor(context) || !configuration.GetValue<bool>("Migration:EnableWrites")) return Results.StatusCode(403);
+            try {
+                return await repository.GradeAsync(id, studentId, User(context), request, ct)
+                    ? Results.NoContent() : Results.NotFound();
+            } catch (ArgumentException error) { return Results.BadRequest(new { message = error.Message }); }
+        });
     }
 
     private static LmsUser User(HttpContext context) => (LmsUser)context.Items["lmsUser"]!;

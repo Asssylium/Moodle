@@ -1,4 +1,5 @@
 import {useEffect, useState, type FormEvent} from 'react'
+import Assignments from './Assignments'
 
 type Page = {id: number; sectionId: number; title: string; body: string; isPublished: boolean}
 type Section = {id: number; title: string; pages: Page[]}
@@ -114,6 +115,7 @@ export default function CourseContent({courseId, token, onBack}: {
           </form>
         </div>
       </div>}
+      <Assignments courseId={courseId} token={token} sections={content.sections} />
     </>}
   </section>
 }
