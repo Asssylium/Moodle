@@ -4,7 +4,7 @@ This repository starts a **staged replacement** of the Moodle PHP application. I
 
 ## First vertical slice: AI provider configuration
 
-- `api/` is an ASP.NET Core 10 API for the existing Moodle `ai_providers` table. It supports MySQL/MariaDB, PostgreSQL, and SQL Server.
+- `api/` is an ASP.NET Core 10 API for AI provider configuration. It can read an existing Moodle `ai_providers` table or the new SQL Server schema below.
 - `web/` is a React + TypeScript UI for browsing providers, creating instances of built-in provider types, and updating names and supported configuration fields.
 - The API never returns provider credential values. Blank secret fields on update preserve the existing values. Unknown configuration keys are preserved.
 - Writes require an explicit opt-in and should only be used against a test database until identity, capability checks, and plugin parity are complete.
@@ -12,7 +12,7 @@ This repository starts a **staged replacement** of the Moodle PHP application. I
 
 ### Local setup
 
-Start with a read-only account and a non-production copy of the Moodle database. Set these environment variables for the API:
+For an existing Moodle installation, start with a read-only account and a non-production copy of its database. For a new installation, follow the SQL Server setup below. Set these environment variables for the API:
 
 | Variable | Meaning |
 | --- | --- |
@@ -21,12 +21,19 @@ Start with a read-only account and a non-production copy of the Moodle database.
 | `Moodle__DatabaseProvider` | Defaults to `sqlserver` for this project; `mysql`, `mariadb`, and `postgresql` are also supported. |
 | `Moodle__TablePrefix` | Existing Moodle table prefix (defaults to `mdl_`). |
 | `Migration__EnableWrites` | `true` to enable provider create/update on the test database; defaults to `false`. |
+| `Migration__FreshInstall` | `true` only for a new database with no Moodle plugins or data. Defaults to `false`. |
 
 Run `dotnet run --project api --launch-profile http` from the repository root. In another terminal, run `npm install` and `npm run dev` from `web`. The Vite dev server proxies `/api` to `http://localhost:5080`.
 
 For SQL Server, point `ConnectionStrings__Moodle` at a **non-production copy** of your Moodle database. An Integrated Security connection string can use the form `Server=localhost\SQLEXPRESS;Database=<test database>;Integrated Security=True;Encrypt=True;TrustServerCertificate=True`. Change the server and certificate options for your environment. Keep the connection string outside source control.
 
-The key is entered into the UI and kept only in React state. The API allows create/update only for built-in provider types known to this migration, checks plugin installation on create, validates required fields and rate limits, and rejects stale edits. It never changes the provider's enabled state or existing action settings. For a deployed system, replace this temporary key with a migrated identity and capability system before enabling writes. Do not expose the dev server or API publicly.
+### New SQL Server database (no existing Moodle data)
+
+For a fresh installation, create a development database such as `MoodleReactDev`, then run [the initial schema](db/001_ai_provider_configuration.sql) against that database. Set `Migration__FreshInstall=true` so built-in provider configuration does not depend on Moodle plugin-installation rows. This schema only supports the AI provider configuration slice; it is **not** a full Moodle database schema. `Migration__EnableWrites` remains a separate, explicit switch.
+
+The supplied SSMS connection string needs `Database=MoodleReactDev` (or `Initial Catalog=MoodleReactDev`) before the API can use it. Omit `Command Timeout=0` from the API connection string; configure command timeouts in application code if needed. With `Encrypt=True;TrustServerCertificate=False`, SQL Server must present a certificate trusted by the Windows account running the API. A local SQL Express instance with a self-signed certificate may fail until its certificate is trusted. `TrustServerCertificate=True` is suitable only as an explicit local-development workaround, not the production target. No connection string or key should be committed.
+
+The key is entered into the UI and kept only in React state. The API allows create/update only for built-in provider types known to this migration, checks plugin installation on create when using an existing Moodle database, validates required fields and rate limits, and rejects stale edits. It never changes the provider's enabled state or existing action settings. For a deployed system, replace this temporary key with a migrated identity and capability system before enabling writes. Do not expose the dev server or API publicly.
 
 Run `dotnet test tests/MoodleMigration.Api.Tests/MoodleMigration.Api.Tests.csproj` to check schema validation and secret redaction. Run `npm run build` and `npm run lint` from `web` to verify the frontend.
 

@@ -179,21 +179,23 @@ public sealed class AiProviderRepository(IConfiguration configuration) {
         await connection.OpenAsync(cancellationToken);
         await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
 
-        var installed = false;
-        var disabled = false;
-        await using (var check = connection.CreateCommand()) {
-            check.Transaction = transaction;
-            check.CommandText = $"SELECT name, value FROM {configPluginsTable} " +
-                "WHERE plugin = @plugin AND name IN ('version', 'disabled')";
-            AddParameter(check, "@plugin", request.Provider);
-            await using var reader = await check.ExecuteReaderAsync(cancellationToken);
-            while (await reader.ReadAsync(cancellationToken)) {
-                if (reader.GetString(0) == "version") installed = true;
-                if (reader.GetString(0) == "disabled" && reader.GetString(1) != "0") disabled = true;
+        if (!configuration.GetValue<bool>("Migration:FreshInstall")) {
+            var installed = false;
+            var disabled = false;
+            await using (var check = connection.CreateCommand()) {
+                check.Transaction = transaction;
+                check.CommandText = $"SELECT name, value FROM {configPluginsTable} " +
+                    "WHERE plugin = @plugin AND name IN ('version', 'disabled')";
+                AddParameter(check, "@plugin", request.Provider);
+                await using var reader = await check.ExecuteReaderAsync(cancellationToken);
+                while (await reader.ReadAsync(cancellationToken)) {
+                    if (reader.GetString(0) == "version") installed = true;
+                    if (reader.GetString(0) == "disabled" && reader.GetString(1) != "0") disabled = true;
+                }
             }
-        }
-        if (!installed || disabled) {
-            throw new AiProviderValidationException("The provider plugin is not installed and enabled in Moodle.");
+            if (!installed || disabled) {
+                throw new AiProviderValidationException("The provider plugin is not installed and enabled in Moodle.");
+            }
         }
 
         await using var insert = connection.CreateCommand();
@@ -252,8 +254,18 @@ public sealed class AiProviderRepository(IConfiguration configuration) {
         return configuration["Moodle:DatabaseProvider"]?.ToLowerInvariant() switch {
             "mysql" or "mariadb" => new MySqlConnection(connectionString),
             "postgresql" or "pgsql" => new NpgsqlConnection(connectionString),
-            "sqlserver" or "sqlsrv" => new SqlConnection(connectionString),
+            "sqlserver" or "sqlsrv" => CreateSqlServerConnection(connectionString),
             _ => throw new InvalidOperationException("Moodle:DatabaseProvider must be mysql, mariadb, postgresql, or sqlserver."),
         };
+    }
+
+    private static SqlConnection CreateSqlServerConnection(string connectionString) {
+        var options = new SqlConnectionStringBuilder(connectionString);
+        if (string.IsNullOrWhiteSpace(options.InitialCatalog)) {
+            throw new InvalidOperationException(
+                "ConnectionStrings__Moodle must specify Database or Initial Catalog for SQL Server.");
+        }
+
+        return new SqlConnection(options.ConnectionString);
     }
 }
