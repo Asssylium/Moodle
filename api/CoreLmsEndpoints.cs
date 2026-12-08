@@ -1,0 +1,83 @@
+using System.Security.Cryptography;
+using System.Text;
+using Microsoft.Data.SqlClient;
+
+namespace MoodleMigration.Api;
+
+public static class CoreLmsEndpoints {
+    public static void MapCoreLms(this WebApplication app) {
+        app.MapPost("/api/auth/bootstrap", async (HttpContext context, RegisterUser request,
+            CoreLmsRepository repository, IConfiguration configuration, CancellationToken ct) => {
+            if (!configuration.GetValue<bool>("Migration:FreshInstall") ||
+                !configuration.GetValue<bool>("Migration:EnableWrites")) return Results.NotFound();
+            var configured = configuration["Migration:AdminApiKey"];
+            var supplied = context.Request.Headers.Authorization.ToString();
+            if (string.IsNullOrEmpty(configured) || !supplied.StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase) ||
+                !CryptographicOperations.FixedTimeEquals(Encoding.UTF8.GetBytes(configured),
+                    Encoding.UTF8.GetBytes(supplied[7..]))) return Results.Unauthorized();
+            try {
+                var user = await repository.BootstrapAsync(request, ct);
+                return user is null ? Results.Conflict(new { message = "Administrator already exists." }) :
+                    Results.Created($"/api/users/{user.Id}", user);
+            } catch (ArgumentException error) { return Results.BadRequest(new { message = error.Message }); }
+        }).RequireRateLimiting("auth");
+
+        app.MapPost("/api/auth/login", async (LoginRequest request, CoreLmsRepository repository, CancellationToken ct) => {
+            if (string.IsNullOrWhiteSpace(request.Email) || string.IsNullOrEmpty(request.Password))
+                return Results.BadRequest();
+            var result = await repository.LoginAsync(request, ct);
+            return result is null ? Results.Unauthorized() : Results.Ok(result);
+        }).RequireRateLimiting("auth");
+
+        var lms = app.MapGroup("/api/lms");
+        lms.AddEndpointFilter(async (context, next) => {
+            var repository = context.HttpContext.RequestServices.GetRequiredService<CoreLmsRepository>();
+            var user = await repository.AuthenticateAsync(
+                context.HttpContext.Request.Headers.Authorization.ToString(), context.HttpContext.RequestAborted);
+            if (user is null) return Results.Unauthorized();
+            context.HttpContext.Items["lmsUser"] = user;
+            return await next(context);
+        });
+        lms.MapGet("/me", (HttpContext context) => Results.Ok(User(context)));
+        lms.MapPost("/logout", async (HttpContext context, CoreLmsRepository repository, CancellationToken ct) => {
+            await repository.LogoutAsync(context.Request.Headers.Authorization.ToString(), ct);
+            return Results.NoContent();
+        });
+        lms.MapGet("/users", async (HttpContext context, CoreLmsRepository repository, CancellationToken ct) =>
+            IsAdmin(context) ? Results.Ok(await repository.UsersAsync(ct)) : Results.StatusCode(403));
+        lms.MapPost("/users", async (HttpContext context, RegisterUser request,
+            CoreLmsRepository repository, IConfiguration configuration, CancellationToken ct) => {
+            if (!IsAdmin(context)) return Results.StatusCode(403);
+            if (!configuration.GetValue<bool>("Migration:EnableWrites")) return Results.StatusCode(403);
+            try {
+                var user = await repository.CreateUserAsync(request, ct);
+                return Results.Created($"/api/lms/users/{user.Id}", user);
+            } catch (ArgumentException error) { return Results.BadRequest(new { message = error.Message }); }
+            catch (SqlException error) when (error.Number is 2601 or 2627) {
+                return Results.Conflict(new { message = "Email already exists." });
+            }
+        });
+        lms.MapGet("/courses", async (HttpContext context, CoreLmsRepository repository, CancellationToken ct) =>
+            Results.Ok(await repository.CoursesAsync(User(context), ct)));
+        lms.MapPost("/courses", async (HttpContext context, CourseRequest request,
+            CoreLmsRepository repository, IConfiguration configuration, CancellationToken ct) => {
+            if (!IsAdmin(context)) return Results.StatusCode(403);
+            if (!configuration.GetValue<bool>("Migration:EnableWrites")) return Results.StatusCode(403);
+            try {
+                var id = await repository.CreateCourseAsync(request, ct);
+                return Results.Created($"/api/lms/courses/{id}", new { id });
+            } catch (ArgumentException error) { return Results.BadRequest(new { message = error.Message }); }
+        });
+        lms.MapPost("/courses/{id:int}/enrolments", async (int id, HttpContext context,
+            EnrolmentRequest request, CoreLmsRepository repository, IConfiguration configuration, CancellationToken ct) => {
+            if (!IsAdmin(context)) return Results.StatusCode(403);
+            if (!configuration.GetValue<bool>("Migration:EnableWrites")) return Results.StatusCode(403);
+            try {
+                return await repository.EnrolAsync(id, request, ct) ? Results.NoContent() : Results.NotFound();
+            } catch (ArgumentException error) { return Results.BadRequest(new { message = error.Message }); }
+        });
+    }
+
+    private static LmsUser User(HttpContext context) => (LmsUser)context.Items["lmsUser"]!;
+    private static bool IsAdmin(HttpContext context) => User(context).Role == "admin";
+}

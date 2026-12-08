@@ -1,5 +1,6 @@
 import {useEffect, useState, type FormEvent} from 'react'
 import './App.css'
+import CoreLms from './CoreLms'
 
 type Provider = {id: number; name: string; provider: string; enabled: boolean}
 type Detail = Provider & {
@@ -21,6 +22,7 @@ async function load<T>(path: string, key: string, signal: AbortSignal): Promise<
 }
 
 function App() {
+  const [section, setSection] = useState<'lms' | 'ai'>('lms')
   const [key, setKey] = useState('')
   const [activeKey, setActiveKey] = useState('')
   const [providers, setProviders] = useState<Provider[]>([])
@@ -95,7 +97,7 @@ function App() {
         throw new Error(problem.message ?? problem.detail ?? `Unable to save provider (${response.status}).`)
       }
       setProviders(current => current.map(provider => provider.id === edit.id ? {...provider, name: editName.trim()} : provider))
-      setSaveMessage('Changes saved to the existing Moodle provider record.')
+      setSaveMessage('Provider changes saved.')
       setReload(current => current + 1)
     } catch (cause) {
       setSaveMessage(cause instanceof Error ? cause.message : 'Unable to save provider.')
@@ -121,7 +123,7 @@ function App() {
         throw new Error(problem.message ?? problem.detail ?? `Unable to create provider (${response.status}).`)
       }
       const result = await response.json() as {id: number}
-      setCreateMessage('Provider created in the existing Moodle database. It is disabled until configured for use.')
+      setCreateMessage('Provider created. It is disabled until configured for use.')
       setNewName('')
       setListReload(current => current + 1)
       setSelectedId(result.id)
@@ -134,11 +136,14 @@ function App() {
 
   const selectedType = types.find(type => type.provider === newType)
 
+  if (section === 'lms') return <CoreLms onShowAi={() => setSection('ai')} />
+
   return <main className="shell">
     <header>
       <p className="eyebrow">Moodle migration · AI administration</p>
       <h1>Provider configuration</h1>
-      <p>Inspect existing Moodle AI providers and edit supported fields through the new .NET API.</p>
+      <p>Inspect AI providers and edit supported fields through the .NET API.</p>
+      <button type="button" className="link-button" onClick={() => setSection('lms')}>Learning management</button>
     </header>
 
     <form className="access" onSubmit={event => {
@@ -226,7 +231,7 @@ function App() {
     </section>
       <section className="panel create-panel" aria-label="Create AI provider">
         <h2>Create provider</h2>
-        <p>Only built-in provider types are supported. The API checks that the selected Moodle plugin is installed and enabled.</p>
+        <p>Only built-in provider types are supported. Existing Moodle databases also require the matching plugin to be installed and enabled.</p>
         <form className="edit-form" onSubmit={create}>
           <label htmlFor="new-type">Provider type</label>
           <select id="new-type" value={newType} required onChange={event => {

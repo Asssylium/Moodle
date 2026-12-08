@@ -1,13 +1,25 @@
 using System.Security.Cryptography;
 using System.Text;
+using System.Threading.RateLimiting;
 using MoodleMigration.Api;
 
 var builder = WebApplication.CreateBuilder(args);
 builder.Services.AddSingleton<AiProviderRepository>();
+builder.Services.AddSingleton<CoreLmsRepository>();
+builder.Services.AddRateLimiter(options => options.AddPolicy("auth", context =>
+    RateLimitPartition.GetFixedWindowLimiter(context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+        _ => new FixedWindowRateLimiterOptions {
+            PermitLimit = 10,
+            Window = TimeSpan.FromMinutes(1),
+            QueueLimit = 0,
+        })));
 
 var app = builder.Build();
+app.UseRouting();
+app.UseRateLimiter();
 
 app.MapGet("/api/health", () => Results.Ok(new { status = "ok" }));
+app.MapCoreLms();
 
 var ai = app.MapGroup("/api/ai");
 ai.AddEndpointFilter((context, next) => {
