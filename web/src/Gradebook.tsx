@@ -2,8 +2,11 @@ import {useEffect, useState} from 'react'
 
 type Assignment = {id: number; title: string}
 type Cell = {assignmentId: number; submitted: boolean; grade: number | null}
-type Student = {id: number; name: string; grades: Cell[]; gradedCount: number; gradedAverage: number | null}
-type GradebookData = {assignments: Assignment[]; students: Student[]}
+type Quiz = {id: number; title: string}
+type QuizCell = {quizId: number; score: number | null; maxScore: number | null}
+type Student = {id: number; name: string; grades: Cell[]; gradedCount: number; gradedAverage: number | null;
+  quizGrades: QuizCell[]; quizAttemptedCount: number; quizAveragePercent: number | null}
+type GradebookData = {assignments: Assignment[]; quizzes: Quiz[]; students: Student[]}
 
 export default function Gradebook({courseId, token}: {courseId: number; token: string}) {
   const [data, setData] = useState<GradebookData | null>(null)
@@ -24,13 +27,16 @@ export default function Gradebook({courseId, token}: {courseId: number; token: s
 
   return <section className="gradebook">
     <h3>Gradebook</h3>
-    <p><small>Average uses graded assignments only. Missing and ungraded submissions are not counted as zero.</small></p>
+    <p><small>Assignment and quiz averages are separate and use graded/attempted work only. They are not a weighted course total.</small></p>
     <button className="link-button" type="button" onClick={() => setRevision(value => value + 1)}>Refresh grades</button>
     {error && <p className="alert" role="alert">{error}</p>}
     {!data ? <p>Loading grades…</p> : data.students.length === 0 ? <p>No enrolled students yet.</p> :
       <div className="gradebook-scroll"><table>
         <thead><tr><th scope="col">Student</th>{data.assignments.map(item =>
-          <th scope="col" key={item.id}>{item.title}</th>)}<th scope="col">Graded average</th></tr></thead>
+          <th scope="col" key={`assignment-${item.id}`}>Assignment: {item.title}</th>)}
+          <th scope="col">Assignment average</th>{data.quizzes.map(item =>
+            <th scope="col" key={`quiz-${item.id}`}>Quiz: {item.title}</th>)}
+          <th scope="col">Quiz average</th></tr></thead>
         <tbody>{data.students.map(student => <tr key={student.id}>
           <th scope="row">{student.name}</th>
           {student.grades.map(cell => <td key={cell.assignmentId}>
@@ -38,6 +44,11 @@ export default function Gradebook({courseId, token}: {courseId: number; token: s
           </td>)}
           <td>{student.gradedAverage === null ? '—' : `${student.gradedAverage}/100`}
             <small> ({student.gradedCount}/{data.assignments.length} graded)</small></td>
+          {student.quizGrades.map(cell => <td key={`quiz-${cell.quizId}`}>
+            {cell.score === null ? 'Not attempted' : `${cell.score}/${cell.maxScore}`}
+          </td>)}
+          <td>{student.quizAveragePercent === null ? '—' : `${student.quizAveragePercent}%`}
+            <small> ({student.quizAttemptedCount}/{data.quizzes.length} attempted)</small></td>
         </tr>)}</tbody>
       </table></div>}
   </section>
