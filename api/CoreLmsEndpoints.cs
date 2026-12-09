@@ -1,5 +1,7 @@
 using System.Security.Cryptography;
 using System.Text;
+using Microsoft.AspNetCore.Http.Features;
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.Data.SqlClient;
 
 namespace MoodleMigration.Api;
@@ -57,8 +59,51 @@ public static class CoreLmsEndpoints {
                 return Results.Conflict(new { message = "Email already exists." });
             }
         });
+        lms.MapPut("/users/{id:int}/password", async (int id, HttpContext context, ResetPasswordRequest request,
+            CoreLmsRepository repository, IConfiguration configuration, CancellationToken ct) => {
+            if (!IsAdmin(context)) return Results.StatusCode(403);
+            if (!configuration.GetValue<bool>("Migration:EnableWrites")) return Results.StatusCode(403);
+            try {
+                return await repository.ResetPasswordAsync(id, request.Password, ct)
+                    ? Results.NoContent() : Results.NotFound();
+            } catch (ArgumentException error) { return Results.BadRequest(new { message = error.Message }); }
+        });
         lms.MapGet("/courses", async (HttpContext context, CoreLmsRepository repository, CancellationToken ct) =>
             Results.Ok(await repository.CoursesAsync(User(context), ct)));
+        var importEndpoint = lms.MapPost("/import", async (HttpContext context, MoodleImportPackage package,
+            MoodleImportService importer, IConfiguration configuration, CancellationToken ct) => {
+            if (!IsAdmin(context)) return Results.StatusCode(403);
+            if (!configuration.GetValue<bool>("Migration:EnableWrites")) return Results.StatusCode(403);
+            try {
+                return Results.Ok(await importer.ImportAsync(package, ct));
+            } catch (ArgumentException error) { return Results.BadRequest(new { message = error.Message }); }
+        });
+        importEndpoint.WithMetadata(new RequestSizeLimitAttribute(80 * 1024 * 1024));
+        lms.MapGet("/activity-types", () => Results.Ok(new[] {
+            new { type = "page", moodleModule = "page", interactions = "read" },
+            new { type = "url", moodleModule = "url", interactions = "read" },
+            new { type = "assignment", moodleModule = "assign", interactions = "submit-and-grade" },
+            new { type = "quiz", moodleModule = "quiz", interactions = "questions-attempts-and-auto-grading" },
+            new { type = "forum", moodleModule = "forum", interactions = "discussions-and-replies" },
+            new { type = "choice", moodleModule = "choice", interactions = "poll-and-results" },
+            new { type = "glossary", moodleModule = "glossary", interactions = "shared-entries" },
+            new { type = "legacy", moodleModule = "bigbluebuttonbn", interactions = "preserved-description-only" },
+            new { type = "legacy", moodleModule = "book", interactions = "preserved-description-only" },
+            new { type = "legacy", moodleModule = "data", interactions = "preserved-description-only" },
+            new { type = "legacy", moodleModule = "feedback", interactions = "preserved-description-only" },
+            new { type = "legacy", moodleModule = "folder", interactions = "preserved-description-only" },
+            new { type = "legacy", moodleModule = "h5pactivity", interactions = "preserved-description-only" },
+            new { type = "legacy", moodleModule = "imscp", interactions = "preserved-description-only" },
+            new { type = "legacy", moodleModule = "label", interactions = "preserved-description-only" },
+            new { type = "legacy", moodleModule = "lesson", interactions = "preserved-description-only" },
+            new { type = "legacy", moodleModule = "lti", interactions = "preserved-description-only" },
+            new { type = "legacy", moodleModule = "resource", interactions = "preserved-description-only" },
+            new { type = "legacy", moodleModule = "scorm", interactions = "preserved-description-only" },
+            new { type = "legacy", moodleModule = "subsection", interactions = "preserved-description-only" },
+            new { type = "legacy", moodleModule = "wiki", interactions = "preserved-description-only" },
+            new { type = "legacy", moodleModule = "workshop", interactions = "preserved-description-only" },
+            new { type = "legacy", moodleModule = "*", interactions = "preserved-description-only" },
+        }));
         lms.MapPost("/courses", async (HttpContext context, CourseRequest request,
             CoreLmsRepository repository, IConfiguration configuration, CancellationToken ct) => {
             if (!IsAdmin(context)) return Results.StatusCode(403);
@@ -66,6 +111,304 @@ public static class CoreLmsEndpoints {
             try {
                 var id = await repository.CreateCourseAsync(request, ct);
                 return Results.Created($"/api/lms/courses/{id}", new { id });
+            } catch (ArgumentException error) { return Results.BadRequest(new { message = error.Message }); }
+        });
+        lms.MapGet("/courses/{id:int}/content", async (int id, HttpContext context,
+            CoreLmsRepository repository, CancellationToken ct) => {
+            if (id <= 0) return Results.BadRequest();
+            var content = await repository.CourseContentAsync(id, User(context), ct);
+            return content is null ? Results.NotFound() : Results.Ok(content);
+        });
+        lms.MapPost("/courses/{id:int}/sections", async (int id, HttpContext context, SectionRequest request,
+            CoreLmsRepository repository, IConfiguration configuration, CancellationToken ct) => {
+            if (!configuration.GetValue<bool>("Migration:EnableWrites")) return Results.StatusCode(403);
+            try {
+                var sectionId = await repository.CreateSectionAsync(id, request, User(context), ct);
+                return sectionId is null ? Results.NotFound() : Results.Created($"/api/lms/courses/{id}/content", new { id = sectionId });
+            } catch (ArgumentException error) { return Results.BadRequest(new { message = error.Message }); }
+            catch (SqlException error) when (error.Number is 2601 or 2627) {
+                return Results.Conflict(new { message = "That section number already exists in this course." });
+            }
+        });
+        lms.MapPut("/sections/{id:int}", async (int id, HttpContext context, SectionRequest request,
+            CoreLmsRepository repository, IConfiguration configuration, CancellationToken ct) => {
+            if (!configuration.GetValue<bool>("Migration:EnableWrites")) return Results.StatusCode(403);
+            try {
+                if (!await repository.UpdateSectionAsync(id, request, User(context), ct)) return Results.NotFound();
+                return Results.NoContent();
+            } catch (ArgumentException error) { return Results.BadRequest(new { message = error.Message }); }
+            catch (SqlException error) when (error.Number is 2601 or 2627) {
+                return Results.Conflict(new { message = "That section number already exists in this course." });
+            }
+        });
+        lms.MapDelete("/sections/{id:int}", async (int id, HttpContext context,
+            CoreLmsRepository repository, IConfiguration configuration, CancellationToken ct) => {
+            if (!configuration.GetValue<bool>("Migration:EnableWrites")) return Results.StatusCode(403);
+            return await repository.DeleteSectionAsync(id, User(context), ct) ? Results.NoContent() : Results.NotFound();
+        });
+        lms.MapPost("/sections/{id:int}/activities", async (int id, HttpContext context, ActivityRequest request,
+            CoreLmsRepository repository, IConfiguration configuration, CancellationToken ct) => {
+            if (!configuration.GetValue<bool>("Migration:EnableWrites")) return Results.StatusCode(403);
+            try {
+                var activityId = await repository.CreateActivityAsync(id, request, User(context), ct);
+                return activityId is null ? Results.NotFound() : Results.Created($"/api/lms/sections/{id}/activities", new { id = activityId });
+            } catch (ArgumentException error) { return Results.BadRequest(new { message = error.Message }); }
+        });
+        lms.MapPut("/activities/{id:int}", async (int id, HttpContext context, ActivityRequest request,
+            CoreLmsRepository repository, IConfiguration configuration, CancellationToken ct) => {
+            if (!configuration.GetValue<bool>("Migration:EnableWrites")) return Results.StatusCode(403);
+            try {
+                return await repository.UpdateActivityAsync(id, request, User(context), ct)
+                    ? Results.NoContent() : Results.NotFound();
+            } catch (ArgumentException error) { return Results.BadRequest(new { message = error.Message }); }
+        });
+        lms.MapDelete("/activities/{id:int}", async (int id, HttpContext context,
+            CoreLmsRepository repository, IConfiguration configuration, CancellationToken ct) => {
+            if (!configuration.GetValue<bool>("Migration:EnableWrites")) return Results.StatusCode(403);
+            return await repository.DeleteActivityAsync(id, User(context), ct) ? Results.NoContent() : Results.NotFound();
+        });
+        lms.MapGet("/private-files", async (HttpContext context, LmsLearningRepository repository,
+            CancellationToken ct) => Results.Ok(await repository.PrivateFilesAsync(User(context), ct)));
+        lms.MapGet("/courses/{id:int}/files", async (int id, HttpContext context,
+            LmsLearningRepository repository, CancellationToken ct) => {
+            var files = await repository.FilesAsync(id, User(context), ct);
+            return files is null ? Results.NotFound() : Results.Ok(files);
+        });
+        lms.MapPost("/courses/{id:int}/files", async (int id, HttpContext context,
+            LmsLearningRepository repository, IConfiguration configuration, CancellationToken ct) => {
+            if (!configuration.GetValue<bool>("Migration:EnableWrites")) return Results.StatusCode(403);
+            var requestLimit = context.Features.Get<IHttpMaxRequestBodySizeFeature>();
+            if (requestLimit is { IsReadOnly: false }) requestLimit.MaxRequestBodySize = 11 * 1024 * 1024;
+            if (!context.Request.HasFormContentType) return Results.BadRequest(new { message = "Use multipart form data with a file field." });
+            var form = await context.Request.ReadFormAsync(ct);
+            var file = form.Files.GetFile("file");
+            if (file is null) return Results.BadRequest(new { message = "Select a file to upload." });
+            if (file.Length is < 1 or > 10 * 1024 * 1024)
+                return Results.BadRequest(new { message = "Files must be between 1 byte and 10 MB." });
+            await using var buffer = new MemoryStream();
+            await file.CopyToAsync(buffer, ct);
+            try {
+                var fileId = await repository.SaveFileAsync(id, User(context), file.FileName,
+                    file.ContentType, buffer.ToArray(), ct);
+                return fileId is null ? Results.NotFound() : Results.Created($"/api/lms/files/{fileId}", new { id = fileId });
+            } catch (ArgumentException error) { return Results.BadRequest(new { message = error.Message }); }
+        });
+        lms.MapGet("/files/{id:guid}", async (Guid id, HttpContext context,
+            LmsLearningRepository repository, CancellationToken ct) => {
+            var file = await repository.FileAsync(id, User(context), ct);
+            return file is null ? Results.NotFound() :
+                Results.File(file.Content, "application/octet-stream", file.FileName);
+        });
+        lms.MapPost("/activities/{id:int}/submissions", async (int id, HttpContext context,
+            SubmissionRequest request, LmsLearningRepository repository, IConfiguration configuration, CancellationToken ct) => {
+            if (!configuration.GetValue<bool>("Migration:EnableWrites")) return Results.StatusCode(403);
+            try {
+                var submissionId = await repository.SubmitAssignmentAsync(id, User(context), request.Content, ct);
+                return submissionId is null ? Results.NotFound() : Results.Ok(new { id = submissionId });
+            } catch (ArgumentException error) { return Results.BadRequest(new { message = error.Message }); }
+            catch (SqlException error) when (error.Number is 2601 or 2627) {
+                return Results.Conflict(new { message = "Your submission changed concurrently. Reload and retry." });
+            }
+        });
+        lms.MapGet("/activities/{id:int}/submissions", async (int id, HttpContext context,
+            LmsLearningRepository repository, CancellationToken ct) => {
+            var submissions = await repository.SubmissionsAsync(id, User(context), ct);
+            return submissions is null ? Results.NotFound() : Results.Ok(submissions);
+        });
+        lms.MapPut("/activities/{id:int}/grades", async (int id, HttpContext context, GradeRequest request,
+            LmsLearningRepository repository, IConfiguration configuration, CancellationToken ct) => {
+            if (!configuration.GetValue<bool>("Migration:EnableWrites")) return Results.StatusCode(403);
+            try {
+                return await repository.GradeAssignmentAsync(id, request, User(context), ct)
+                    ? Results.NoContent() : Results.NotFound();
+            } catch (ArgumentException error) { return Results.BadRequest(new { message = error.Message }); }
+            catch (SqlException error) when (error.Number is 2601 or 2627) {
+                return Results.Conflict(new { message = "This submission was graded concurrently. Reload and retry." });
+            }
+        });
+        lms.MapGet("/activities/{id:int}/quiz/questions", async (int id, HttpContext context,
+            LmsInteractiveRepository repository, CancellationToken ct) => {
+            var questions = await repository.QuizQuestionsAsync(id, User(context), ct);
+            return questions is null ? Results.NotFound() : Results.Ok(questions);
+        });
+        lms.MapGet("/activities/{id:int}/quiz/settings", async (int id, HttpContext context,
+            LmsInteractiveRepository repository, CancellationToken ct) => {
+            var settings = await repository.QuizSettingsAsync(id, User(context), ct);
+            return settings is null ? Results.NotFound() : Results.Ok(settings);
+        });
+        lms.MapPost("/activities/{id:int}/quiz/questions", async (int id, HttpContext context,
+            QuizQuestionRequest request, LmsInteractiveRepository repository, IConfiguration configuration,
+            CancellationToken ct) => {
+            if (!configuration.GetValue<bool>("Migration:EnableWrites")) return Results.StatusCode(403);
+            try {
+                var questionId = await repository.AddQuizQuestionAsync(id, request, User(context), ct);
+                return questionId is null ? Results.NotFound() :
+                    Results.Created($"/api/lms/activities/{id}/quiz/questions", new { id = questionId });
+            } catch (ArgumentException error) { return Results.BadRequest(new { message = error.Message }); }
+        });
+        lms.MapDelete("/activities/{id:int}/quiz/questions/{questionId:int}", async (int id, int questionId,
+            HttpContext context, LmsInteractiveRepository repository, IConfiguration configuration, CancellationToken ct) => {
+            if (!configuration.GetValue<bool>("Migration:EnableWrites")) return Results.StatusCode(403);
+            return await repository.DeleteQuizQuestionAsync(id, questionId, User(context), ct)
+                ? Results.NoContent() : Results.NotFound();
+        });
+        lms.MapPut("/activities/{id:int}/quiz/settings", async (int id, HttpContext context,
+            QuizSettingsRequest request, LmsInteractiveRepository repository, IConfiguration configuration,
+            CancellationToken ct) => {
+            if (!configuration.GetValue<bool>("Migration:EnableWrites")) return Results.StatusCode(403);
+            try {
+                return await repository.SetQuizMaxAttemptsAsync(id, request.MaxAttempts, User(context), ct)
+                    ? Results.NoContent() : Results.NotFound();
+            } catch (ArgumentException error) { return Results.BadRequest(new { message = error.Message }); }
+        });
+        lms.MapGet("/activities/{id:int}/quiz/attempts", async (int id, HttpContext context,
+            LmsInteractiveRepository repository, CancellationToken ct) => {
+            var attempts = await repository.QuizAttemptsAsync(id, User(context), ct);
+            return attempts is null ? Results.NotFound() : Results.Ok(attempts);
+        });
+        lms.MapPost("/activities/{id:int}/quiz/attempts", async (int id, HttpContext context,
+            LmsInteractiveRepository repository, IConfiguration configuration, CancellationToken ct) => {
+            if (!configuration.GetValue<bool>("Migration:EnableWrites")) return Results.StatusCode(403);
+            try {
+                var attempt = await repository.StartQuizAttemptAsync(id, User(context), ct);
+                return attempt is null ? Results.NotFound() : Results.Created(
+                    $"/api/lms/activities/{id}/quiz/attempts/{attempt.Attempt.Id}", attempt);
+            } catch (InvalidOperationException error) { return Results.Conflict(new { message = error.Message }); }
+            catch (SqlException error) when (error.Number is 2601 or 2627) {
+                return Results.Conflict(new { message = "A quiz attempt was started concurrently. Reload and retry." });
+            }
+        });
+        lms.MapPost("/activities/{id:int}/quiz/attempts/{attemptId:long}/submit", async (int id, long attemptId,
+            HttpContext context, QuizSubmitRequest request, LmsInteractiveRepository repository,
+            IConfiguration configuration, CancellationToken ct) => {
+            if (!configuration.GetValue<bool>("Migration:EnableWrites")) return Results.StatusCode(403);
+            try {
+                var result = await repository.SubmitQuizAttemptAsync(id, attemptId, request, User(context), ct);
+                return result is null ? Results.NotFound() : Results.Ok(result);
+            } catch (ArgumentException error) { return Results.BadRequest(new { message = error.Message }); }
+            catch (InvalidOperationException error) { return Results.Conflict(new { message = error.Message }); }
+        });
+        lms.MapGet("/activities/{id:int}/forum/discussions", async (int id, HttpContext context,
+            LmsInteractiveRepository repository, CancellationToken ct) => {
+            var discussions = await repository.ForumDiscussionsAsync(id, User(context), ct);
+            return discussions is null ? Results.NotFound() : Results.Ok(discussions);
+        });
+        lms.MapPost("/activities/{id:int}/forum/discussions", async (int id, HttpContext context,
+            ForumDiscussionRequest request, LmsInteractiveRepository repository, IConfiguration configuration,
+            CancellationToken ct) => {
+            if (!configuration.GetValue<bool>("Migration:EnableWrites")) return Results.StatusCode(403);
+            try {
+                var discussionId = await repository.CreateForumDiscussionAsync(id, request, User(context), ct);
+                return discussionId is null ? Results.NotFound() :
+                    Results.Created($"/api/lms/activities/{id}/forum/discussions/{discussionId}", new { id = discussionId });
+            } catch (ArgumentException error) { return Results.BadRequest(new { message = error.Message }); }
+        });
+        lms.MapPost("/activities/{id:int}/forum/discussions/{discussionId:int}/posts", async (int id,
+            int discussionId, HttpContext context, ForumPostRequest request, LmsInteractiveRepository repository,
+            IConfiguration configuration, CancellationToken ct) => {
+            if (!configuration.GetValue<bool>("Migration:EnableWrites")) return Results.StatusCode(403);
+            try {
+                var postId = await repository.AddForumPostAsync(id, discussionId, request, User(context), ct);
+                return postId is null ? Results.NotFound() : Results.Created(
+                    $"/api/lms/activities/{id}/forum/discussions/{discussionId}/posts/{postId}", new { id = postId });
+            } catch (ArgumentException error) { return Results.BadRequest(new { message = error.Message }); }
+        });
+        lms.MapGet("/activities/{id:int}/choice", async (int id, HttpContext context,
+            LmsInteractiveRepository repository, CancellationToken ct) => {
+            var poll = await repository.ChoicePollAsync(id, User(context), ct);
+            return poll is null ? Results.NotFound() : Results.Ok(poll);
+        });
+        lms.MapPut("/activities/{id:int}/choice/options", async (int id, HttpContext context,
+            ChoiceOptionsRequest request, LmsInteractiveRepository repository, IConfiguration configuration,
+            CancellationToken ct) => {
+            if (!configuration.GetValue<bool>("Migration:EnableWrites")) return Results.StatusCode(403);
+            try {
+            return await repository.SetChoiceOptionsAsync(id, request, User(context), ct)
+                ? Results.NoContent() : Results.NotFound();
+            } catch (ArgumentException error) { return Results.BadRequest(new { message = error.Message }); }
+        });
+        lms.MapPut("/activities/{id:int}/choice/response", async (int id, HttpContext context,
+            ChoiceVoteRequest request, LmsInteractiveRepository repository, IConfiguration configuration,
+            CancellationToken ct) => {
+            if (!configuration.GetValue<bool>("Migration:EnableWrites")) return Results.StatusCode(403);
+            try {
+            return await repository.VoteChoiceAsync(id, request.OptionId, User(context), ct)
+                ? Results.NoContent() : Results.NotFound();
+            } catch (ArgumentException error) { return Results.BadRequest(new { message = error.Message }); }
+        });
+        lms.MapGet("/activities/{id:int}/glossary/entries", async (int id, HttpContext context,
+            LmsInteractiveRepository repository, CancellationToken ct) => {
+            var entries = await repository.GlossaryEntriesAsync(id, User(context), ct);
+            return entries is null ? Results.NotFound() : Results.Ok(entries);
+        });
+        lms.MapPost("/activities/{id:int}/glossary/entries", async (int id, HttpContext context,
+            GlossaryEntryRequest request, LmsInteractiveRepository repository, IConfiguration configuration,
+            CancellationToken ct) => {
+            if (!configuration.GetValue<bool>("Migration:EnableWrites")) return Results.StatusCode(403);
+            try {
+            var entryId = await repository.AddGlossaryEntryAsync(id, request, User(context), ct);
+            return entryId is null ? Results.NotFound() : Results.Created(
+                $"/api/lms/activities/{id}/glossary/entries/{entryId}", new { id = entryId });
+            } catch (ArgumentException error) { return Results.BadRequest(new { message = error.Message }); }
+        });
+        lms.MapDelete("/activities/{id:int}/glossary/entries/{entryId:int}", async (int id, int entryId,
+            HttpContext context, LmsInteractiveRepository repository, IConfiguration configuration, CancellationToken ct) => {
+            if (!configuration.GetValue<bool>("Migration:EnableWrites")) return Results.StatusCode(403);
+            try {
+            return await repository.DeleteGlossaryEntryAsync(id, entryId, User(context), ct)
+                ? Results.NoContent() : Results.NotFound();
+            } catch (ArgumentException error) { return Results.BadRequest(new { message = error.Message }); }
+        });
+        lms.MapGet("/courses/{id:int}/grades", async (int id, HttpContext context,
+            LmsLearningRepository repository, CancellationToken ct) => {
+            var grades = await repository.GradesAsync(id, User(context), ct);
+            return grades is null ? Results.NotFound() : Results.Ok(grades);
+        });
+        lms.MapGet("/courses/{id:int}/participants", async (int id, HttpContext context,
+            LmsLearningRepository repository, CancellationToken ct) => {
+            var participants = await repository.ParticipantsAsync(id, User(context), ct);
+            return participants is null ? Results.NotFound() : Results.Ok(participants);
+        });
+        lms.MapGet("/courses/{id:int}/messages", async (int id, HttpContext context,
+            LmsLearningRepository repository, CancellationToken ct) => {
+            var messages = await repository.MessagesAsync(id, User(context), ct);
+            return messages is null ? Results.NotFound() : Results.Ok(messages);
+        });
+        lms.MapGet("/courses/{id:int}/moodle-history", async (int id, HttpContext context,
+            LmsLearningRepository repository, CancellationToken ct) => {
+            var history = await repository.MoodleHistoryAsync(id, User(context), ct);
+            return history is null ? Results.NotFound() : Results.Ok(history);
+        });
+        lms.MapGet("/moodle-history/messages", async (HttpContext context,
+            LmsLearningRepository repository, CancellationToken ct) =>
+            Results.Ok(await repository.MoodleMessagesAsync(User(context), ct)));
+        lms.MapPut("/moodle-history/messages/{sourceKey}/{messageId:long}/read", async (string sourceKey,
+            long messageId, HttpContext context, LmsLearningRepository repository,
+            IConfiguration configuration, CancellationToken ct) => {
+            if (!configuration.GetValue<bool>("Migration:EnableWrites")) return Results.StatusCode(403);
+            try {
+                return await repository.MarkMoodleMessageReadAsync(sourceKey, messageId, User(context), ct)
+                    ? Results.NoContent() : Results.NotFound();
+            } catch (ArgumentException error) { return Results.BadRequest(new { message = error.Message }); }
+        });
+        lms.MapGet("/moodle-history/notifications", async (HttpContext context,
+            LmsLearningRepository repository, CancellationToken ct) =>
+            Results.Ok(await repository.MoodleNotificationsAsync(User(context), ct)));
+        lms.MapPut("/moodle-history/notifications/{sourceKey}/{notificationId:long}/read", async (string sourceKey,
+            long notificationId, HttpContext context, LmsLearningRepository repository,
+            IConfiguration configuration, CancellationToken ct) => {
+            if (!configuration.GetValue<bool>("Migration:EnableWrites")) return Results.StatusCode(403);
+            try {
+                return await repository.MarkMoodleNotificationReadAsync(sourceKey, notificationId, User(context), ct)
+                    ? Results.NoContent() : Results.NotFound();
+            } catch (ArgumentException error) { return Results.BadRequest(new { message = error.Message }); }
+        });
+        lms.MapPost("/courses/{id:int}/messages", async (int id, HttpContext context, MessageRequest request,
+            LmsLearningRepository repository, IConfiguration configuration, CancellationToken ct) => {
+            if (!configuration.GetValue<bool>("Migration:EnableWrites")) return Results.StatusCode(403);
+            try {
+                return await repository.SendMessageAsync(id, User(context), request, ct)
+                    ? Results.NoContent() : Results.NotFound();
             } catch (ArgumentException error) { return Results.BadRequest(new { message = error.Message }); }
         });
         lms.MapPost("/courses/{id:int}/enrolments", async (int id, HttpContext context,

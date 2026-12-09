@@ -1,3 +1,4 @@
+using System.Data;
 using System.Security.Cryptography;
 using System.Text;
 using Microsoft.AspNetCore.Identity;
@@ -7,10 +8,16 @@ namespace MoodleMigration.Api;
 
 public sealed record LmsUser(int Id, string Email, string DisplayName, string Role);
 public sealed record LmsCourse(int Id, string Title, string Summary, string? EnrolmentRole);
+public sealed record LmsActivity(int Id, string Type, string Title, string Content, string? Url, string? SourcePlugin);
+public sealed record LmsSection(int Id, int SectionNumber, string Name, string Summary, IReadOnlyList<LmsActivity> Activities);
+public sealed record CourseContent(int CourseId, string Title, IReadOnlyList<LmsSection> Sections);
 public sealed record RegisterUser(string Email, string DisplayName, string Password, string Role);
+public sealed record ResetPasswordRequest(string Password);
 public sealed record LoginRequest(string Email, string Password);
 public sealed record CourseRequest(string Title, string Summary);
 public sealed record EnrolmentRequest(int UserId, string Role);
+public sealed record SectionRequest(int SectionNumber, string Name, string Summary);
+public sealed record ActivityRequest(string Type, string Title, string Content, string? Url);
 public sealed record LoginResult(string Token, LmsUser User);
 
 public sealed class CoreLmsRepository(IConfiguration configuration) {
@@ -82,7 +89,8 @@ public sealed class CoreLmsRepository(IConfiguration configuration) {
         await using var db = Connect();
         await db.OpenAsync(ct);
         await using var command = new SqlCommand(
-            "SELECT id, email, display_name, role, password_hash FROM dbo.lms_users WHERE email = @email", db);
+            "SELECT id, email, display_name, role, password_hash, must_change_password " +
+            "FROM dbo.lms_users WHERE email = @email", db);
         Param(command, "@email", request.Email.Trim().ToLowerInvariant());
         LmsUser user;
         string hash;
@@ -90,6 +98,7 @@ public sealed class CoreLmsRepository(IConfiguration configuration) {
             if (!await reader.ReadAsync(ct)) return null;
             user = ReadUser(reader);
             hash = reader.GetString(4);
+            if (reader.GetBoolean(5)) return null;
         }
         if (hasher.VerifyHashedPassword(user, hash, request.Password) == PasswordVerificationResult.Failed)
             return null;
@@ -103,6 +112,27 @@ public sealed class CoreLmsRepository(IConfiguration configuration) {
         return new LoginResult(token, user);
     }
 
+    public async Task<bool> ResetPasswordAsync(int userId, string password, CancellationToken ct) {
+        if (userId <= 0 || string.IsNullOrEmpty(password) || password.Length < 12 || password.Length > 1024)
+            throw new ArgumentException("Password must be between 12 and 1024 characters.");
+        await using var db = Connect();
+        await db.OpenAsync(ct);
+        await using var read = new SqlCommand(
+            "SELECT id, email, display_name, role FROM dbo.lms_users WHERE id = @id", db);
+        Param(read, "@id", userId);
+        LmsUser user;
+        await using (var reader = await read.ExecuteReaderAsync(ct)) {
+            if (!await reader.ReadAsync(ct)) return false;
+            user = ReadUser(reader);
+        }
+        await using var update = new SqlCommand("""
+            UPDATE dbo.lms_users SET password_hash = @hash, must_change_password = 0 WHERE id = @id
+            """, db);
+        Param(update, "@hash", hasher.HashPassword(user, password));
+        Param(update, "@id", userId);
+        return await update.ExecuteNonQueryAsync(ct) == 1;
+    }
+
     public async Task<LmsUser?> AuthenticateAsync(string? header, CancellationToken ct) {
         if (header is null || !header.StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase)) return null;
         var token = header[7..];
@@ -112,7 +142,7 @@ public sealed class CoreLmsRepository(IConfiguration configuration) {
         await using var command = new SqlCommand("""
             SELECT u.id, u.email, u.display_name, u.role
             FROM dbo.lms_sessions s JOIN dbo.lms_users u ON u.id = s.user_id
-            WHERE s.token_hash = @hash AND s.expires_at > SYSUTCDATETIME()
+            WHERE s.token_hash = @hash AND s.expires_at > SYSUTCDATETIME() AND u.is_suspended = 0
             """, db);
         Param(command, "@hash", SHA256.HashData(Encoding.UTF8.GetBytes(token)));
         await using var reader = await command.ExecuteReaderAsync(ct);
@@ -146,7 +176,7 @@ public sealed class CoreLmsRepository(IConfiguration configuration) {
             """ : """
             SELECT c.id, c.title, c.summary, e.role
             FROM dbo.lms_courses c JOIN dbo.lms_enrolments e ON e.course_id = c.id
-            WHERE e.user_id = @user ORDER BY c.id
+            WHERE e.user_id = @user AND (c.visible = 1 OR e.role = N'teacher') ORDER BY c.id
             """;
         await using var command = new SqlCommand(sql, db);
         if (user.Role != "admin") Param(command, "@user", user.Id);
@@ -169,6 +199,255 @@ public sealed class CoreLmsRepository(IConfiguration configuration) {
         Param(command, "@title", title);
         Param(command, "@summary", request.Summary?.Trim() ?? "");
         return (int)(await command.ExecuteScalarAsync(ct) ?? throw new InvalidOperationException("Course insert failed."));
+    }
+
+    public async Task<CourseContent?> CourseContentAsync(int courseId, LmsUser user, CancellationToken ct) {
+        await using var db = Connect();
+        await db.OpenAsync(ct);
+        await using var course = new SqlCommand("""
+            SELECT c.title FROM dbo.lms_courses c
+            WHERE c.id = @course AND (@role = N'admin' OR EXISTS (
+                SELECT 1 FROM dbo.lms_enrolments e WHERE e.course_id = c.id AND e.user_id = @user
+                    AND (c.visible = 1 OR e.role = N'teacher')))
+            """, db);
+        Param(course, "@course", courseId);
+        Param(course, "@role", user.Role);
+        Param(course, "@user", user.Id);
+        var title = await course.ExecuteScalarAsync(ct) as string;
+        if (title is null) return null;
+        var canManage = user.Role == "admin";
+        if (!canManage) {
+            await using var manage = new SqlCommand("""
+                SELECT CASE WHEN EXISTS (SELECT 1 FROM dbo.lms_enrolments
+                    WHERE course_id = @course AND user_id = @user AND role = N'teacher') THEN 1 ELSE 0 END
+                """, db);
+            Param(manage, "@course", courseId);
+            Param(manage, "@user", user.Id);
+            canManage = Convert.ToInt32(await manage.ExecuteScalarAsync(ct)) == 1;
+        }
+
+        var availabilityContext = canManage
+            ? new MoodleAvailabilityContext([], [])
+            : await MoodleAvailability.LoadContextAsync(db, courseId, user.Id, ct);
+        await using var command = new SqlCommand("""
+            SELECT s.id, s.section_number, s.name, s.summary,
+                   a.id, a.type, a.title, a.content, a.url, a.source_plugin,
+                   s.availability_json, a.availability_json
+            FROM dbo.lms_sections s
+            LEFT JOIN dbo.lms_activities a ON a.section_id = s.id AND (@manage = 1 OR a.visible = 1)
+                AND (@manage = 1 OR a.group_members_only = 0 OR EXISTS (
+                    SELECT 1
+                    FROM dbo.lms_moodle_groups g
+                    JOIN dbo.lms_moodle_group_members gm
+                      ON gm.source_key = g.source_key AND gm.source_group_id = g.source_group_id
+                    WHERE g.course_id = s.course_id AND gm.user_id = @user
+                        AND (a.grouping_source_id IS NULL OR EXISTS (
+                            SELECT 1 FROM dbo.lms_moodle_grouping_groups gg
+                            WHERE gg.source_key = a.grouping_source_key
+                                AND gg.source_grouping_id = a.grouping_source_id
+                                AND gg.source_group_id = g.source_group_id))))
+            WHERE s.course_id = @course AND (@manage = 1 OR s.visible = 1)
+            ORDER BY s.section_number, a.id
+            """, db);
+        Param(command, "@course", courseId);
+        Param(command, "@manage", canManage);
+        Param(command, "@user", user.Id);
+        await using var reader = await command.ExecuteReaderAsync(ct);
+        var sections = new List<LmsSection>();
+        var activities = new List<LmsActivity>();
+        var sectionId = -1;
+        var sectionNumber = 0;
+        var sectionName = "";
+        var sectionSummary = "";
+        var sectionAvailable = false;
+
+        void AddSection() => sections.Add(new LmsSection(sectionId, sectionNumber, sectionName, sectionSummary, activities));
+
+        while (await reader.ReadAsync(ct)) {
+            var nextSectionId = reader.GetInt32(0);
+            if (nextSectionId != sectionId) {
+                if (sectionId >= 0 && sectionAvailable) AddSection();
+                sectionId = nextSectionId;
+                sectionNumber = reader.GetInt32(1);
+                sectionName = reader.GetString(2);
+                sectionSummary = reader.GetString(3);
+                activities = [];
+                sectionAvailable = canManage ||
+                    MoodleAvailability.IsAvailable(reader.IsDBNull(10) ? null : reader.GetString(10),
+                        availabilityContext);
+            }
+            if (sectionAvailable && !reader.IsDBNull(4) &&
+                (canManage || MoodleAvailability.IsAvailable(reader.IsDBNull(11) ? null : reader.GetString(11),
+                    availabilityContext))) {
+                activities.Add(new LmsActivity(reader.GetInt32(4), reader.GetString(5), reader.GetString(6),
+                    reader.GetString(7), reader.IsDBNull(8) ? null : reader.GetString(8),
+                    reader.IsDBNull(9) ? null : reader.GetString(9)));
+            }
+        }
+        if (sectionId >= 0 && sectionAvailable) AddSection();
+        return new CourseContent(courseId, title, sections);
+    }
+
+    public async Task<int?> CreateSectionAsync(int courseId, SectionRequest request, LmsUser user, CancellationToken ct) {
+        var name = request.Name?.Trim() ?? "";
+        var summary = request.Summary?.Trim() ?? "";
+        if (courseId <= 0 || request.SectionNumber is < 0 or > 999 ||
+            name.Length is < 1 or > 255 || summary.Length > 2000)
+            throw new ArgumentException("Use a valid course, section number (0-999), name, and summary (maximum 2000 characters).");
+
+        await using var db = Connect();
+        await db.OpenAsync(ct);
+        await using var command = new SqlCommand("""
+            INSERT INTO dbo.lms_sections (course_id, section_number, name, summary)
+            OUTPUT INSERTED.id
+            SELECT c.id, @number, @name, @summary
+            FROM dbo.lms_courses c
+            WHERE c.id = @course AND (@admin = 1 OR EXISTS (
+                SELECT 1 FROM dbo.lms_enrolments e
+                WHERE e.course_id = c.id AND e.user_id = @user AND e.role = N'teacher'))
+            """, db);
+        Param(command, "@course", courseId);
+        Param(command, "@number", request.SectionNumber);
+        Param(command, "@name", name);
+        Param(command, "@summary", summary);
+        Param(command, "@admin", user.Role == "admin");
+        Param(command, "@user", user.Id);
+        var result = await command.ExecuteScalarAsync(ct);
+        return result is null or DBNull ? null : (int)result;
+    }
+
+    public async Task<bool> UpdateSectionAsync(int sectionId, SectionRequest request, LmsUser user, CancellationToken ct) {
+        var name = request.Name?.Trim() ?? "";
+        var summary = request.Summary?.Trim() ?? "";
+        if (sectionId <= 0 || request.SectionNumber is < 0 or > 999 ||
+            name.Length is < 1 or > 255 || summary.Length > 2000)
+            throw new ArgumentException("Use a valid section number (0-999), name, and summary (maximum 2000 characters).");
+
+        await using var db = Connect();
+        await db.OpenAsync(ct);
+        await using var command = new SqlCommand("""
+            UPDATE s SET section_number = @number, name = @name, summary = @summary
+            OUTPUT INSERTED.id
+            FROM dbo.lms_sections s
+            WHERE s.id = @section AND (@admin = 1 OR EXISTS (
+                SELECT 1 FROM dbo.lms_enrolments e
+                WHERE e.course_id = s.course_id AND e.user_id = @user AND e.role = N'teacher'))
+            """, db);
+        Param(command, "@section", sectionId);
+        Param(command, "@number", request.SectionNumber);
+        Param(command, "@name", name);
+        Param(command, "@summary", summary);
+        Param(command, "@admin", user.Role == "admin");
+        Param(command, "@user", user.Id);
+        var result = await command.ExecuteScalarAsync(ct);
+        return result is not null and not DBNull;
+    }
+
+    public async Task<bool> DeleteSectionAsync(int sectionId, LmsUser user, CancellationToken ct) {
+        await using var db = Connect();
+        await db.OpenAsync(ct);
+        await using var command = new SqlCommand("""
+            DELETE s
+            OUTPUT DELETED.id
+            FROM dbo.lms_sections s
+            WHERE s.id = @section AND (@admin = 1 OR EXISTS (
+                SELECT 1 FROM dbo.lms_enrolments e
+                WHERE e.course_id = s.course_id AND e.user_id = @user AND e.role = N'teacher'))
+            """, db);
+        Param(command, "@section", sectionId);
+        Param(command, "@admin", user.Role == "admin");
+        Param(command, "@user", user.Id);
+        return await command.ExecuteScalarAsync(ct) is not null;
+    }
+
+    public async Task<int?> CreateActivityAsync(int sectionId, ActivityRequest request, LmsUser user, CancellationToken ct) {
+        ValidateActivity(sectionId, request, out var type, out var title, out var content, out var url);
+        await using var db = Connect();
+        await db.OpenAsync(ct);
+        await using var command = new SqlCommand("""
+            INSERT INTO dbo.lms_activities (section_id, type, title, content, url)
+            OUTPUT INSERTED.id
+            SELECT s.id, @type, @title, @content, @url
+            FROM dbo.lms_sections s
+            WHERE s.id = @section AND (@admin = 1 OR EXISTS (
+                SELECT 1 FROM dbo.lms_enrolments e
+                WHERE e.course_id = s.course_id AND e.user_id = @user AND e.role = N'teacher'))
+            """, db);
+        Param(command, "@section", sectionId);
+        Param(command, "@type", type);
+        Param(command, "@title", title);
+        Param(command, "@content", content);
+        command.Parameters.Add("@url", SqlDbType.NVarChar, 2048).Value = (object?)url ?? DBNull.Value;
+        Param(command, "@admin", user.Role == "admin");
+        Param(command, "@user", user.Id);
+        var result = await command.ExecuteScalarAsync(ct);
+        return result is null or DBNull ? null : (int)result;
+    }
+
+    public async Task<bool> UpdateActivityAsync(int activityId, ActivityRequest request, LmsUser user, CancellationToken ct) {
+        ValidateActivity(activityId, request, out var type, out var title, out var content, out var url);
+        await using var db = Connect();
+        await db.OpenAsync(ct);
+        await using var command = new SqlCommand("""
+            UPDATE a SET type = @type, title = @title, content = @content, url = @url, source_plugin = NULL
+            OUTPUT INSERTED.id
+            FROM dbo.lms_activities a
+            JOIN dbo.lms_sections s ON s.id = a.section_id
+            WHERE a.id = @activity AND (@admin = 1 OR EXISTS (
+                SELECT 1 FROM dbo.lms_enrolments e
+                WHERE e.course_id = s.course_id AND e.user_id = @user AND e.role = N'teacher'))
+                AND (@type = N'quiz' OR (
+                    NOT EXISTS (SELECT 1 FROM dbo.lms_quiz_questions q WHERE q.activity_id = a.id) AND
+                    NOT EXISTS (SELECT 1 FROM dbo.lms_quiz_attempts t WHERE t.activity_id = a.id)))
+                AND (@type = N'forum' OR NOT EXISTS (
+                    SELECT 1 FROM dbo.lms_forum_discussions d WHERE d.activity_id = a.id))
+                AND (@type = N'choice' OR (
+                    NOT EXISTS (SELECT 1 FROM dbo.lms_choice_options o WHERE o.activity_id = a.id) AND
+                    NOT EXISTS (SELECT 1 FROM dbo.lms_choice_responses r WHERE r.activity_id = a.id)))
+                AND (@type = N'glossary' OR NOT EXISTS (
+                    SELECT 1 FROM dbo.lms_glossary_entries g WHERE g.activity_id = a.id))
+            """, db);
+        Param(command, "@activity", activityId);
+        Param(command, "@type", type);
+        Param(command, "@title", title);
+        Param(command, "@content", content);
+        command.Parameters.Add("@url", SqlDbType.NVarChar, 2048).Value = (object?)url ?? DBNull.Value;
+        Param(command, "@admin", user.Role == "admin");
+        Param(command, "@user", user.Id);
+        return await command.ExecuteScalarAsync(ct) is not null;
+    }
+
+    public async Task<bool> DeleteActivityAsync(int activityId, LmsUser user, CancellationToken ct) {
+        await using var db = Connect();
+        await db.OpenAsync(ct);
+        await using var command = new SqlCommand("""
+            DELETE a
+            OUTPUT DELETED.id
+            FROM dbo.lms_activities a
+            JOIN dbo.lms_sections s ON s.id = a.section_id
+            WHERE a.id = @activity AND (@admin = 1 OR EXISTS (
+                SELECT 1 FROM dbo.lms_enrolments e
+                WHERE e.course_id = s.course_id AND e.user_id = @user AND e.role = N'teacher'))
+            """, db);
+        Param(command, "@activity", activityId);
+        Param(command, "@admin", user.Role == "admin");
+        Param(command, "@user", user.Id);
+        return await command.ExecuteScalarAsync(ct) is not null;
+    }
+
+    private static void ValidateActivity(int sectionId, ActivityRequest request,
+        out string type, out string title, out string content, out string? url) {
+        title = request.Title?.Trim() ?? "";
+        content = request.Content ?? "";
+        type = request.Type?.Trim().ToLowerInvariant() ?? "";
+        url = request.Url?.Trim();
+        if (sectionId <= 0 || title.Length is < 1 or > 255 || content.Length > 100_000 ||
+            type is not ("page" or "url" or "assignment" or "quiz" or "forum" or "choice" or "glossary"))
+            throw new ArgumentException("Use a valid activity type (page, url, assignment, quiz, forum, choice, or glossary), title, and content (maximum 100000 characters).");
+        if (type == "url" && (!Uri.TryCreate(url, UriKind.Absolute, out var parsedUrl) ||
+            parsedUrl.Scheme is not ("http" or "https") || url!.Length > 2048))
+            throw new ArgumentException("URL activities require an absolute HTTP or HTTPS address (maximum 2048 characters).");
+        if (type != "url") url = null;
     }
 
     public async Task<bool> EnrolAsync(int courseId, EnrolmentRequest request, CancellationToken ct) {

@@ -6,6 +6,9 @@ using MoodleMigration.Api;
 var builder = WebApplication.CreateBuilder(args);
 builder.Services.AddSingleton<AiProviderRepository>();
 builder.Services.AddSingleton<CoreLmsRepository>();
+builder.Services.AddSingleton<LmsLearningRepository>();
+builder.Services.AddSingleton<LmsInteractiveRepository>();
+builder.Services.AddSingleton<MoodleImportService>();
 builder.Services.AddRateLimiter(options => options.AddPolicy("auth", context =>
     RateLimitPartition.GetFixedWindowLimiter(context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
         _ => new FixedWindowRateLimiterOptions {
