@@ -9,6 +9,10 @@ builder.Services.AddSingleton<CoreLmsRepository>();
 builder.Services.AddSingleton<LmsLearningRepository>();
 builder.Services.AddSingleton<LmsInteractiveRepository>();
 builder.Services.AddSingleton<MoodleImportService>();
+builder.Services.AddSingleton<SelfEnrolmentRepository>();
+builder.Services.AddSingleton<CourseCapabilityRepository>();
+builder.Services.Configure<Microsoft.AspNetCore.Http.Features.FormOptions>(options =>
+    options.MultipartBodyLengthLimit = 11 * 1024 * 1024);
 builder.Services.AddRateLimiter(options => options.AddPolicy("auth", context =>
     RateLimitPartition.GetFixedWindowLimiter(context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
         _ => new FixedWindowRateLimiterOptions {
