@@ -34,11 +34,12 @@ public sealed class AssignmentRepository(IConfiguration configuration) {
         await using var command = new SqlCommand("""
             SELECT CASE WHEN @admin = 1 OR EXISTS (SELECT 1 FROM dbo.lms_enrolments e
                 WHERE e.course_id = c.id AND e.user_id = @user) THEN 1 ELSE 0 END,
-                CASE WHEN @admin = 1 OR EXISTS (SELECT 1 FROM dbo.lms_enrolments e
-                WHERE e.course_id = c.id AND e.user_id = @user AND e.role = N'teacher') THEN 1 ELSE 0 END
+                CASE WHEN @admin = 1 OR (@teacher = 1 AND EXISTS (SELECT 1 FROM dbo.lms_enrolments e
+                WHERE e.course_id = c.id AND e.user_id = @user AND e.role = N'teacher')) THEN 1 ELSE 0 END
             FROM dbo.lms_courses c WHERE c.id = @course
             """, db);
-        Param(command, "@admin", user.Role == "admin"); Param(command, "@user", user.Id);
+        Param(command, "@admin", user.Role == "admin"); Param(command, "@teacher", user.Role == "teacher");
+        Param(command, "@user", user.Id);
         Param(command, "@course", courseId);
         await using var reader = await command.ExecuteReaderAsync(ct);
         if (!await reader.ReadAsync(ct)) return (false, false);

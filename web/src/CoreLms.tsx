@@ -1,7 +1,10 @@
 import {useEffect, useState, type FormEvent} from 'react'
 import CourseContent from './CourseContent'
+import AccountManagement from './AccountManagement'
+import MyProfile from './MyProfile'
+import SelfEnrolment from './SelfEnrolment'
 
-type User = {id: number; email: string; displayName: string; role: string}
+type User = {id: number; email: string; displayName: string; role: string; isActive: boolean}
 type Course = {id: number; title: string; summary: string; enrolmentRole: string | null}
 type Session = {token: string; user: User}
 
@@ -170,6 +173,18 @@ export default function CoreLms({onShowAi}: {onShowAi: () => void}) {
           </form>
         </section>
       </div>}
+      {session.user.role === 'admin' && <AccountManagement users={users} token={session.token}
+        actorId={session.user.id} onChanged={() => setRevision(value => value + 1)} />}
+      {(session.user.role === 'admin' || session.user.role === 'student') &&
+        <SelfEnrolment token={session.token} isAdmin={session.user.role === 'admin'} courses={courses}
+          onEnrolled={() => setRevision(value => value + 1)} />}
+      <MyProfile token={session.token} displayName={session.user.displayName}
+        onNameChanged={displayName => setSession(current => current ?
+          {...current, user: {...current.user, displayName}} : current)}
+        onPasswordChanged={() => {
+          setSession(null); setCourses([]); setUsers([]); setSelectedCourseId(null)
+          setMessage('Password changed. Sign in again.')
+        }} />
     </>}
   </main>
 }

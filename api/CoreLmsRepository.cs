@@ -5,13 +5,18 @@ using Microsoft.Data.SqlClient;
 
 namespace MoodleMigration.Api;
 
-public sealed record LmsUser(int Id, string Email, string DisplayName, string Role);
+public sealed record LmsUser(int Id, string Email, string DisplayName, string Role, bool IsActive = true);
 public sealed record LmsCourse(int Id, string Title, string Summary, string? EnrolmentRole);
 public sealed record RegisterUser(string Email, string DisplayName, string Password, string Role);
 public sealed record LoginRequest(string Email, string Password);
 public sealed record CourseRequest(string Title, string Summary);
 public sealed record EnrolmentRequest(int UserId, string Role);
 public sealed record LoginResult(string Token, LmsUser User);
+public sealed record UserUpdateRequest(string DisplayName, string Role, bool IsActive);
+public sealed record ProfileUpdateRequest(string DisplayName);
+public sealed record PasswordChangeRequest(string CurrentPassword, string NewPassword);
+public sealed record PasswordResetRequest(string NewPassword);
+public enum UserUpdateStatus { Saved, NotFound, LastAdministrator }
 
 public sealed class CoreLmsRepository(IConfiguration configuration) {
     private readonly PasswordHasher<LmsUser> hasher = new();
@@ -29,7 +34,7 @@ public sealed class CoreLmsRepository(IConfiguration configuration) {
         command.Parameters.AddWithValue(name, value);
 
     private static LmsUser ReadUser(SqlDataReader reader) => new(
-        reader.GetInt32(0), reader.GetString(1), reader.GetString(2), reader.GetString(3));
+        reader.GetInt32(0), reader.GetString(1), reader.GetString(2), reader.GetString(3), reader.GetBoolean(4));
 
     private static void ValidateUser(RegisterUser request) {
         if (string.IsNullOrWhiteSpace(request.Email) || request.Email.Length > 320 ||
@@ -82,14 +87,14 @@ public sealed class CoreLmsRepository(IConfiguration configuration) {
         await using var db = Connect();
         await db.OpenAsync(ct);
         await using var command = new SqlCommand(
-            "SELECT id, email, display_name, role, password_hash FROM dbo.lms_users WHERE email = @email", db);
+            "SELECT id, email, display_name, role, is_active, password_hash FROM dbo.lms_users WHERE email = @email AND is_active = 1", db);
         Param(command, "@email", request.Email.Trim().ToLowerInvariant());
         LmsUser user;
         string hash;
         await using (var reader = await command.ExecuteReaderAsync(ct)) {
             if (!await reader.ReadAsync(ct)) return null;
             user = ReadUser(reader);
-            hash = reader.GetString(4);
+            hash = reader.GetString(5);
         }
         if (hasher.VerifyHashedPassword(user, hash, request.Password) == PasswordVerificationResult.Failed)
             return null;
@@ -110,9 +115,9 @@ public sealed class CoreLmsRepository(IConfiguration configuration) {
         await using var db = Connect();
         await db.OpenAsync(ct);
         await using var command = new SqlCommand("""
-            SELECT u.id, u.email, u.display_name, u.role
+            SELECT u.id, u.email, u.display_name, u.role, u.is_active
             FROM dbo.lms_sessions s JOIN dbo.lms_users u ON u.id = s.user_id
-            WHERE s.token_hash = @hash AND s.expires_at > SYSUTCDATETIME()
+            WHERE s.token_hash = @hash AND s.expires_at > SYSUTCDATETIME() AND u.is_active = 1
             """, db);
         Param(command, "@hash", SHA256.HashData(Encoding.UTF8.GetBytes(token)));
         await using var reader = await command.ExecuteReaderAsync(ct);
@@ -130,11 +135,128 @@ public sealed class CoreLmsRepository(IConfiguration configuration) {
     public async Task<IReadOnlyList<LmsUser>> UsersAsync(CancellationToken ct) {
         await using var db = Connect();
         await db.OpenAsync(ct);
-        await using var command = new SqlCommand("SELECT id, email, display_name, role FROM dbo.lms_users ORDER BY id", db);
+        await using var command = new SqlCommand("SELECT id, email, display_name, role, is_active FROM dbo.lms_users ORDER BY id", db);
         await using var reader = await command.ExecuteReaderAsync(ct);
         var users = new List<LmsUser>();
         while (await reader.ReadAsync(ct)) users.Add(ReadUser(reader));
         return users;
+    }
+
+    private static string ValidName(string? name) {
+        var value = name?.Trim() ?? "";
+        if (value.Length is < 1 or > 200)
+            throw new ArgumentException("Display name must be between 1 and 200 characters.");
+        return value;
+    }
+
+    private static void ValidPassword(string? password) {
+        if (password is null || password.Length is < 12 or > 1024)
+            throw new ArgumentException("Password must be between 12 and 1024 characters.");
+    }
+
+    public async Task<UserUpdateStatus> UpdateUserAsync(int actorId, int userId,
+        UserUpdateRequest request, CancellationToken ct) {
+        var name = ValidName(request.DisplayName);
+        if (request.Role is not ("admin" or "teacher" or "student"))
+            throw new ArgumentException("Role must be admin, teacher, or student.");
+        if (userId <= 0) return UserUpdateStatus.NotFound;
+        await using var db = Connect(); await db.OpenAsync(ct);
+        await using var tx = (SqlTransaction)await db.BeginTransactionAsync(System.Data.IsolationLevel.Serializable, ct);
+        string oldRole; bool oldActive;
+        await using (var read = new SqlCommand("""
+            SELECT role, is_active FROM dbo.lms_users WITH (UPDLOCK, HOLDLOCK) WHERE id = @user
+            """, db, tx)) {
+            Param(read, "@user", userId);
+            await using var reader = await read.ExecuteReaderAsync(ct);
+            if (!await reader.ReadAsync(ct)) return UserUpdateStatus.NotFound;
+            oldRole = reader.GetString(0); oldActive = reader.GetBoolean(1);
+        }
+        if (userId == actorId && (request.Role != "admin" || !request.IsActive))
+            return UserUpdateStatus.LastAdministrator;
+        if (oldRole == "admin" && oldActive && (request.Role != "admin" || !request.IsActive)) {
+            await using var count = new SqlCommand("""
+                SELECT COUNT(*) FROM dbo.lms_users WITH (UPDLOCK, HOLDLOCK)
+                WHERE role = N'admin' AND is_active = 1
+                """, db, tx);
+            if ((int)(await count.ExecuteScalarAsync(ct) ?? 0) <= 1)
+                return UserUpdateStatus.LastAdministrator;
+        }
+        await using (var update = new SqlCommand("""
+            UPDATE dbo.lms_users SET display_name = @name, role = @role, is_active = @active WHERE id = @user
+            """, db, tx)) {
+            Param(update, "@name", name); Param(update, "@role", request.Role);
+            Param(update, "@active", request.IsActive); Param(update, "@user", userId);
+            await update.ExecuteNonQueryAsync(ct);
+        }
+        if (oldRole != request.Role && request.Role is "teacher" or "student") {
+            await using var enrolments = new SqlCommand("""
+                UPDATE dbo.lms_enrolments SET role = @role WHERE user_id = @user
+                """, db, tx);
+            Param(enrolments, "@role", request.Role); Param(enrolments, "@user", userId);
+            await enrolments.ExecuteNonQueryAsync(ct);
+        }
+        if (oldRole != request.Role || oldActive != request.IsActive) {
+            await using var revoke = new SqlCommand("DELETE FROM dbo.lms_sessions WHERE user_id = @user", db, tx);
+            Param(revoke, "@user", userId);
+            await revoke.ExecuteNonQueryAsync(ct);
+        }
+        await tx.CommitAsync(ct);
+        return UserUpdateStatus.Saved;
+    }
+
+    public async Task<bool> UpdateProfileAsync(int userId, ProfileUpdateRequest request, CancellationToken ct) {
+        var name = ValidName(request.DisplayName);
+        await using var db = Connect(); await db.OpenAsync(ct);
+        await using var command = new SqlCommand("""
+            UPDATE dbo.lms_users SET display_name = @name WHERE id = @user AND is_active = 1
+            """, db);
+        Param(command, "@name", name); Param(command, "@user", userId);
+        return await command.ExecuteNonQueryAsync(ct) == 1;
+    }
+
+    public async Task<bool> ChangePasswordAsync(LmsUser user, PasswordChangeRequest request, CancellationToken ct) {
+        ValidPassword(request.NewPassword);
+        if (string.IsNullOrEmpty(request.CurrentPassword)) return false;
+        await using var db = Connect(); await db.OpenAsync(ct);
+        await using var tx = (SqlTransaction)await db.BeginTransactionAsync(ct);
+        string stored;
+        await using (var read = new SqlCommand("""
+            SELECT password_hash FROM dbo.lms_users WITH (UPDLOCK, ROWLOCK) WHERE id = @user AND is_active = 1
+            """, db, tx)) {
+            Param(read, "@user", user.Id);
+            stored = (string?)await read.ExecuteScalarAsync(ct) ?? "";
+        }
+        if (stored.Length == 0 || hasher.VerifyHashedPassword(user, stored, request.CurrentPassword)
+            == PasswordVerificationResult.Failed) return false;
+        await SetPasswordAsync(db, tx, user.Id, request.NewPassword, ct);
+        await tx.CommitAsync(ct);
+        return true;
+    }
+
+    public async Task<bool> ResetPasswordAsync(int userId, PasswordResetRequest request, CancellationToken ct) {
+        ValidPassword(request.NewPassword);
+        if (userId <= 0) return false;
+        await using var db = Connect(); await db.OpenAsync(ct);
+        await using var tx = (SqlTransaction)await db.BeginTransactionAsync(ct);
+        await using (var exists = new SqlCommand("SELECT 1 FROM dbo.lms_users WHERE id = @user", db, tx)) {
+            Param(exists, "@user", userId);
+            if (await exists.ExecuteScalarAsync(ct) is null) return false;
+        }
+        await SetPasswordAsync(db, tx, userId, request.NewPassword, ct);
+        await tx.CommitAsync(ct);
+        return true;
+    }
+
+    private async Task SetPasswordAsync(SqlConnection db, SqlTransaction tx, int userId,
+        string password, CancellationToken ct) {
+        await using (var update = new SqlCommand("UPDATE dbo.lms_users SET password_hash = @hash WHERE id = @user", db, tx)) {
+            Param(update, "@hash", hasher.HashPassword(new LmsUser(userId, "", "", "student"), password));
+            Param(update, "@user", userId);
+            await update.ExecuteNonQueryAsync(ct);
+        }
+        await using var revoke = new SqlCommand("DELETE FROM dbo.lms_sessions WHERE user_id = @user", db, tx);
+        Param(revoke, "@user", userId);
+        await revoke.ExecuteNonQueryAsync(ct);
     }
 
     public async Task<IReadOnlyList<LmsCourse>> CoursesAsync(LmsUser user, CancellationToken ct) {
@@ -177,6 +299,13 @@ public sealed class CoreLmsRepository(IConfiguration configuration) {
         await using var db = Connect();
         await db.OpenAsync(ct);
         await using var transaction = (SqlTransaction)await db.BeginTransactionAsync(ct);
+        await using (var target = new SqlCommand("SELECT role FROM dbo.lms_users WHERE id = @user", db, transaction)) {
+            Param(target, "@user", request.UserId);
+            var siteRole = (string?)await target.ExecuteScalarAsync(ct);
+            if (siteRole is null) return false;
+            if (siteRole != request.Role)
+                throw new ArgumentException("Course role must match the user's site role.");
+        }
         await using var command = new SqlCommand("""
             IF EXISTS (SELECT 1 FROM dbo.lms_courses WHERE id = @course)
                AND EXISTS (SELECT 1 FROM dbo.lms_users WHERE id = @user)

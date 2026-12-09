@@ -28,12 +28,13 @@ public sealed class CourseContentRepository(IConfiguration configuration) {
             SELECT CASE WHEN @admin = 1 OR EXISTS (
                 SELECT 1 FROM dbo.lms_enrolments e WHERE e.course_id = c.id AND e.user_id = @user
             ) THEN 1 ELSE 0 END,
-            CASE WHEN @admin = 1 OR EXISTS (
+            CASE WHEN @admin = 1 OR (@teacher = 1 AND EXISTS (
                 SELECT 1 FROM dbo.lms_enrolments e WHERE e.course_id = c.id AND e.user_id = @user AND e.role = N'teacher'
-            ) THEN 1 ELSE 0 END
+            )) THEN 1 ELSE 0 END
             FROM dbo.lms_courses c WHERE c.id = @course
             """, db);
         Param(access, "@admin", user.Role == "admin");
+        Param(access, "@teacher", user.Role == "teacher");
         Param(access, "@user", user.Id);
         Param(access, "@course", courseId);
         bool author;
