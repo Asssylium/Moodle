@@ -1,6 +1,7 @@
 import {useEffect, useState, type FormEvent} from 'react'
 import './App.css'
 import CoreLms from './CoreLms'
+import DemoWorkspace from './DemoWorkspace'
 
 type Provider = {id: number; name: string; provider: string; enabled: boolean}
 type Detail = Provider & {
@@ -21,7 +22,7 @@ async function load<T>(path: string, key: string, signal: AbortSignal): Promise<
   return response.json() as Promise<T>
 }
 
-function App() {
+function LiveApplication({onPreview}: {onPreview: () => void}) {
   const [section, setSection] = useState<'lms' | 'ai'>('lms')
   const [key, setKey] = useState('')
   const [activeKey, setActiveKey] = useState('')
@@ -136,7 +137,7 @@ function App() {
 
   const selectedType = types.find(type => type.provider === newType)
 
-  if (section === 'lms') return <CoreLms onShowAi={() => setSection('ai')} />
+  if (section === 'lms') return <CoreLms onShowAi={() => setSection('ai')} onPreview={onPreview} />
 
   return <main className="shell">
     <header>
@@ -274,4 +275,7 @@ function App() {
   </main>
 }
 
-export default App
+export default function App() {
+  const [live, setLive] = useState(false)
+  return live ? <LiveApplication onPreview={() => setLive(false)} /> : <DemoWorkspace onSignIn={() => setLive(true)} />
+}

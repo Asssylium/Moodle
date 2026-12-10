@@ -40,7 +40,7 @@ async function request<T>(path: string, method: string, token: string, body?: un
   return response.status === 204 ? undefined as T : response.json() as Promise<T>
 }
 
-export default function CoreLms({onShowAi}: {onShowAi: () => void}) {
+export default function CoreLms({onShowAi, onPreview}: {onShowAi: () => void; onPreview: () => void}) {
   const [session, setSession] = useState<Session | null>(null)
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
@@ -140,9 +140,9 @@ export default function CoreLms({onShowAi}: {onShowAi: () => void}) {
 
   return <main className="shell core-lms">
     <header>
-      <p className="eyebrow">React + .NET + SQL Server</p>
+      <p className="eyebrow">Forma · Live workspace</p>
       <h1>Learning management</h1>
-      <p>Users, courses, and enrolments in the new application.</p>
+      <p>Sign in to access your institution’s courses and records.</p>
       <button type="button" className="link-button" onClick={onShowAi}>AI provider settings</button>
     </header>
     {message && <p className="notice" role="status">{message}</p>}
@@ -164,6 +164,7 @@ export default function CoreLms({onShowAi}: {onShowAi: () => void}) {
       <button className="link-button" type="button" onClick={() => {setShowBootstrap(!showBootstrap); setMessage('')}}>
         {showBootstrap ? 'Back to sign in' : 'New database? Create first administrator'}
       </button>
+      <div><button className="link-button" type="button" onClick={onPreview}>Return to demo workspace</button></div>
     </section> : <>
       <div className="session-bar"><span>{session.user.displayName} · {session.user.role}</span>
         <button type="button" onClick={() => void perform(async () => {

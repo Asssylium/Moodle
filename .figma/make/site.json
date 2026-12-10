@@ -1,0 +1,10 @@
+{
+  "description": "Prepares an imported web project for live preview and deployment, helping teams verify the app renders correctly before publishing.",
+  "robots": {
+    "index": false
+  },
+  "accessibility": {
+    "addBypassLinks": false,
+    "ignoreReducedMotion": false
+  }
+}

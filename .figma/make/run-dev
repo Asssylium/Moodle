@@ -1,0 +1,28 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+dotnet build api/MoodleMigration.Api.csproj --no-restore
+
+api_pid=
+web_pid=
+cleanup() {
+  if [[ -n "$web_pid" ]]; then kill "$web_pid" 2>/dev/null || true; fi
+  if [[ -n "$api_pid" ]]; then kill "$api_pid" 2>/dev/null || true; fi
+  wait || true
+}
+trap cleanup EXIT
+trap 'exit 143' TERM
+trap 'exit 130' INT
+
+# Match the repository's Vite proxy; do not bind a second public port.
+(
+  cd api
+  exec dotnet bin/Debug/net10.0/MoodleMigration.Api.dll --urls http://localhost:5080
+) &
+api_pid=$!
+(
+  cd web
+  exec node node_modules/vite/bin/vite.js --host 0.0.0.0 --port "$PORT" --strictPort
+) &
+web_pid=$!
+wait -n "$api_pid" "$web_pid"
