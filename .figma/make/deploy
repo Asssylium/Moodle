@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# Builds the frontend only. The ASP.NET API is not part of this static artifact.
+npm --prefix web run build
+[[ -d web/dist ]] || {
+  echo "Expected Vite build output at web/dist" >&2
+  exit 1
+}
+exec figma make deploy --build-dir web/dist

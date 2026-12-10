@@ -1,0 +1,5 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+npm --prefix web ci --no-audit --no-fund
+exec dotnet restore api/MoodleMigration.Api.csproj
