@@ -55,8 +55,26 @@ public class LmsInteractiveRepositoryTests {
     }
 
     [Fact]
+    public void ChoiceSettingsRejectImpossibleSelectionLimitsAndTimeWindows() {
+        Assert.Throws<ArgumentException>(() => LmsInteractiveRepository.ValidateChoiceSettings(
+            new ChoiceSettingsRequest(null, null, false, 2)));
+        Assert.Throws<ArgumentException>(() => LmsInteractiveRepository.ValidateChoiceSettings(
+            new ChoiceSettingsRequest(DateTime.UtcNow.AddHours(2), DateTime.UtcNow.AddHours(1), true, 2)));
+        LmsInteractiveRepository.ValidateChoiceSettings(new ChoiceSettingsRequest(
+            DateTime.UtcNow, DateTime.UtcNow.AddHours(1), true, 3));
+    }
+
+    [Fact]
     public void GlossaryValidationRejectsBlankTerms() {
         Assert.Throws<ArgumentException>(() => LmsInteractiveRepository.ValidateGlossaryEntry(
             new GlossaryEntryRequest(" ", "Definition")));
+    }
+
+    [Fact]
+    public void GlossaryValidationRequiresUniqueBoundedAliases() {
+        Assert.Throws<ArgumentException>(() => LmsInteractiveRepository.ValidateGlossaryEntry(
+            new GlossaryEntryRequest("Term", "Definition", ["alias", " ALIAS "])));
+        LmsInteractiveRepository.ValidateGlossaryEntry(new GlossaryEntryRequest(
+            "Term", "Definition", ["short name", "alternate"]));
     }
 }

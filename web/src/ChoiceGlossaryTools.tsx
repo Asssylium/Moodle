@@ -2,10 +2,16 @@ import {useCallback, useEffect, useEffectEvent, useMemo, useState} from 'react'
 import type {Activity} from './CoreLms'
 
 type ChoiceOption = {id: number; text: string; votes: number | null}
-type ChoicePoll = {options: ChoiceOption[]; selectedOptionId: number | null; resultsVisible: boolean; totalVotes: number | null}
+type ChoicePoll = {
+  options: ChoiceOption[]; selectedOptionId: number | null; selectedOptionIds: number[]
+  resultsVisible: boolean; totalVotes: number | null; allowMultiple: boolean; maximumSelections: number
+  opensAt: string | null; closesAt: string | null
+}
 type GlossaryEntry = {
   id: number; userId: number; author: string; concept: string; definition: string; createdAt: string
+  isApproved: boolean; aliases: string[]; averageRating: number | null; ratingCount: number; myRating: number | null
 }
+type GlossarySettings = {requireApproval: boolean}
 
 async function request<T>(path: string, token: string, method = 'GET', body?: unknown): Promise<T> {
   const response = await fetch(path, {
@@ -27,26 +33,46 @@ export default function ChoiceGlossaryTools({activities, token, userId, canManag
   const glossaries = useMemo(() => activities.filter(activity => activity.type === 'glossary'), [activities])
   const [polls, setPolls] = useState<Record<number, ChoicePoll>>({})
   const [entries, setEntries] = useState<Record<number, GlossaryEntry[]>>({})
+  const [glossarySettings, setGlossarySettings] = useState<Record<number, GlossarySettings>>({})
   const [optionText, setOptionText] = useState<Record<number, string>>({})
-  const [selectedOptions, setSelectedOptions] = useState<Record<number, number>>({})
+  const [selectedOptions, setSelectedOptions] = useState<Record<number, number[]>>({})
+  const [pollSettingsDraft, setPollSettingsDraft] = useState<Record<number, {
+    opensAt: string | null; closesAt: string | null; allowMultiple: boolean; maximumSelections: number
+  }>>({})
   const [concepts, setConcepts] = useState<Record<number, string>>({})
   const [definitions, setDefinitions] = useState<Record<number, string>>({})
+  const [aliases, setAliases] = useState<Record<number, string>>({})
   const [notice, setNotice] = useState('')
   const [busy, setBusy] = useState(false)
+  const [clock, setClock] = useState(0)
 
   const refresh = useCallback(async () => {
-    const [pollResults, entryResults] = await Promise.all([
+    const [pollResults, entryResults, settingsResults] = await Promise.all([
       Promise.all(choices.map(activity => request<ChoicePoll>(
         `/api/lms/activities/${activity.id}/choice`, token))),
       Promise.all(glossaries.map(activity => request<GlossaryEntry[]>(
         `/api/lms/activities/${activity.id}/glossary/entries`, token))),
+      canManage ? Promise.all(glossaries.map(activity => request<GlossarySettings>(
+        `/api/lms/activities/${activity.id}/glossary/settings`, token))) : Promise.resolve([] as GlossarySettings[]),
     ])
+    setClock(Date.now())
     setPolls(Object.fromEntries(choices.map((activity, index) => [activity.id, pollResults[index]])))
     setEntries(Object.fromEntries(glossaries.map((activity, index) => [activity.id, entryResults[index]])))
+    if (canManage)
+      setGlossarySettings(Object.fromEntries(glossaries.map((activity, index) => [activity.id, settingsResults[index]])))
     setOptionText(current => Object.fromEntries(choices.map((activity, index) => [
       activity.id, current[activity.id] ?? pollResults[index].options.map(option => option.text).join('\n'),
     ])))
-  }, [choices, glossaries, token])
+    setSelectedOptions(current => Object.fromEntries(choices.map((activity, index) => [
+      activity.id, current[activity.id] ?? pollResults[index].selectedOptionIds ?? [],
+    ])))
+    setPollSettingsDraft(current => Object.fromEntries(choices.map((activity, index) => [
+      activity.id, current[activity.id] ?? {
+        opensAt: pollResults[index].opensAt, closesAt: pollResults[index].closesAt,
+        allowMultiple: pollResults[index].allowMultiple, maximumSelections: pollResults[index].maximumSelections,
+      },
+    ])))
+  }, [canManage, choices, glossaries, token])
 
   const reportLoadError = useEffectEvent((error: unknown) => {
     setNotice(error instanceof Error ? error.message : 'Unable to load polls and glossary entries.')
@@ -60,6 +86,11 @@ export default function ChoiceGlossaryTools({activities, token, userId, canManag
     return () => {active = false}
   }, [refresh])
 
+  useEffect(() => {
+    const timer = window.setInterval(() => setClock(Date.now()), 1000)
+    return () => window.clearInterval(timer)
+  }, [])
+
   async function perform(action: () => Promise<void>) {
     setBusy(true)
     setNotice('')
@@ -68,13 +99,32 @@ export default function ChoiceGlossaryTools({activities, token, userId, canManag
     finally { setBusy(false) }
   }
 
+  function localDateTime(value: string | null): string {
+    if (!value) return ''
+    const date = new Date(value)
+    return new Date(date.getTime() - date.getTimezoneOffset() * 60000).toISOString().slice(0, 16)
+  }
+
+  function utcDateTime(value: string): string | null {
+    return value ? new Date(value).toISOString() : null
+  }
+
   return <section className="interactive-tools">
     {notice && <p className="notice" role="status">{notice}</p>}
     {choices.map(activity => {
       const poll = polls[activity.id]
       if (!poll) return null
+      const settings = pollSettingsDraft[activity.id] ?? {
+        opensAt: poll.opensAt, closesAt: poll.closesAt,
+        allowMultiple: poll.allowMultiple, maximumSelections: poll.maximumSelections,
+      }
+      const now = clock
+      const isNotOpen = settings.opensAt !== null && now < Date.parse(settings.opensAt)
+      const isClosed = settings.closesAt !== null && now >= Date.parse(settings.closesAt)
       return <details key={activity.id} className="interactive-activity">
         <summary>Choice poll: {activity.title}</summary>
+        {poll.opensAt && <p>Opens: {new Date(poll.opensAt).toLocaleString()}</p>}
+        {poll.closesAt && <p>Closes: {new Date(poll.closesAt).toLocaleString()}</p>}
         {canManage && <form className="inline-form" onSubmit={event => {
           event.preventDefault()
           void perform(async () => {
@@ -91,36 +141,123 @@ export default function ChoiceGlossaryTools({activities, token, userId, canManag
           <button disabled={busy || (poll.totalVotes ?? 0) > 0}>Save poll options</button>
           {(poll.totalVotes ?? 0) > 0 && <p>Options are locked after the first vote.</p>}
         </form>}
+        {canManage && <form className="inline-form" onSubmit={event => {
+          event.preventDefault()
+          void perform(async () => {
+            await request<void>(`/api/lms/activities/${activity.id}/choice/settings`, token, 'PUT', settings)
+            await refresh()
+            setPollSettingsDraft(current => ({...current, [activity.id]: settings}))
+            setNotice('Poll schedule and response settings saved.')
+          })
+        }}>
+          <label htmlFor={`choice-open-${activity.id}`}>Opens (your local time)</label>
+          <input id={`choice-open-${activity.id}`} type="datetime-local"
+            value={localDateTime(settings.opensAt)} onChange={event => setPollSettingsDraft(current => ({
+              ...current, [activity.id]: {...settings, opensAt: utcDateTime(event.target.value)},
+            }))} />
+          <label htmlFor={`choice-close-${activity.id}`}>Closes (your local time)</label>
+          <input id={`choice-close-${activity.id}`} type="datetime-local"
+            value={localDateTime(settings.closesAt)} onChange={event => setPollSettingsDraft(current => ({
+              ...current, [activity.id]: {...settings, closesAt: utcDateTime(event.target.value)},
+            }))} />
+          <label className="quiz-option"><input type="checkbox" checked={settings.allowMultiple}
+            onChange={event => setPollSettingsDraft(current => ({
+              ...current, [activity.id]: {...settings, allowMultiple: event.target.checked,
+                maximumSelections: event.target.checked ? Math.max(2, settings.maximumSelections) : 1},
+            }))} /> Allow multiple selections</label>
+          {settings.allowMultiple && <>
+            <label htmlFor={`choice-max-${activity.id}`}>Maximum selections</label>
+            <input id={`choice-max-${activity.id}`} type="number" min={1} max={20}
+              value={settings.maximumSelections} onChange={event => setPollSettingsDraft(current => ({
+                ...current, [activity.id]: {...settings, maximumSelections: Number(event.target.value)},
+              }))} />
+          </>}
+          <button disabled={busy}>Save poll settings</button>
+        </form>}
         {poll.options.length === 0 ? <p>The teacher has not configured poll options yet.</p> :
           <form className="inline-form" onSubmit={event => {
             event.preventDefault()
             void perform(async () => {
               await request<void>(`/api/lms/activities/${activity.id}/choice/response`, token, 'PUT',
-                {optionId: selectedOptions[activity.id] ?? poll.selectedOptionId})
+                {optionIds: selectedOptions[activity.id] ?? poll.selectedOptionIds ?? []})
               await refresh()
               setNotice('Your response was recorded.')
             })
           }}>
             {poll.options.map(option => <label className="quiz-option" key={option.id}>
-              <input type="radio" name={`choice-${activity.id}`}
-                checked={(selectedOptions[activity.id] ?? poll.selectedOptionId) === option.id}
-                onChange={() => setSelectedOptions(current => ({...current, [activity.id]: option.id}))} />
+              <input type={poll.allowMultiple ? 'checkbox' : 'radio'} name={`choice-${activity.id}`}
+                checked={(selectedOptions[activity.id] ?? poll.selectedOptionIds ?? []).includes(option.id)}
+                onChange={event => setSelectedOptions(current => {
+                  const selected = current[activity.id] ?? poll.selectedOptionIds ?? []
+                  const next = event.target.checked
+                    ? poll.allowMultiple
+                      ? selected.length < poll.maximumSelections ? [...selected, option.id] : selected
+                      : [option.id]
+                    : selected.filter(id => id !== option.id)
+                  return {...current, [activity.id]: next}
+                })} />
               {option.text}
               {poll.resultsVisible && ` — ${option.votes ?? 0} vote${option.votes === 1 ? '' : 's'}`}
             </label>)}
             {poll.resultsVisible && <p>{poll.totalVotes} total responses</p>}
-            <button disabled={busy || selectedOptions[activity.id] === undefined && poll.selectedOptionId === null}>
-              {poll.selectedOptionId === null ? 'Vote' : 'Update response'}
+            {isNotOpen && <p>This poll is not open yet.</p>}
+            {isClosed && <p>This poll is closed.</p>}
+            <button disabled={busy || isNotOpen || isClosed ||
+              (selectedOptions[activity.id] ?? poll.selectedOptionIds ?? []).length === 0}>
+              {(selectedOptions[activity.id] ?? poll.selectedOptionIds ?? []).length > 0 ? 'Update response' : 'Vote'}
             </button>
           </form>}
       </details>
     })}
     {glossaries.map(activity => <details key={activity.id} className="interactive-activity">
       <summary>Glossary: {activity.title} ({(entries[activity.id] ?? []).length} entries)</summary>
+      {canManage && <form className="inline-form" onSubmit={event => {
+        event.preventDefault()
+        void perform(async () => {
+          await request<void>(`/api/lms/activities/${activity.id}/glossary/settings`, token, 'PUT',
+            glossarySettings[activity.id] ?? {requireApproval: false})
+          await refresh()
+          setNotice('Glossary approval settings saved.')
+        })
+      }}>
+        <label className="quiz-option">
+          <input type="checkbox" checked={glossarySettings[activity.id]?.requireApproval ?? false}
+            onChange={event => setGlossarySettings(current => ({
+              ...current, [activity.id]: {requireApproval: event.target.checked},
+            }))} />
+          Require approval for new entries
+        </label>
+        <button disabled={busy}>Save glossary settings</button>
+      </form>}
       {(entries[activity.id] ?? []).map(entry => <article className="interactive-item" key={entry.id}>
-        <h4>{entry.concept}</h4>
+        <h4>{entry.concept}{!entry.isApproved && ' (pending approval)'}</h4>
+        {entry.aliases.length > 0 && <p className="muted">Also known as: {entry.aliases.join(', ')}</p>}
         <p>{entry.definition}</p>
         <p className="muted">Added by {entry.author} · {new Date(entry.createdAt).toLocaleString()}</p>
+        {entry.averageRating !== null &&
+          <p className="muted">Rated {entry.averageRating.toFixed(1)} / 5 ({entry.ratingCount} ratings)</p>}
+        {canManage && <button type="button" disabled={busy}
+          onClick={() => void perform(async () => {
+            await request<void>(`/api/lms/activities/${activity.id}/glossary/entries/${entry.id}/approval`,
+              token, 'PATCH', {isApproved: !entry.isApproved})
+            await refresh()
+          })}>{entry.isApproved ? 'Unpublish entry' : 'Approve entry'}</button>}
+        {entry.isApproved && entry.userId !== userId && <form className="inline-form" onSubmit={event => {
+          event.preventDefault()
+          const rating = Number(new FormData(event.currentTarget).get('rating'))
+          void perform(async () => {
+            await request<void>(`/api/lms/activities/${activity.id}/glossary/entries/${entry.id}/rating`,
+              token, 'PUT', {rating})
+            await refresh()
+          })
+        }}>
+          <label htmlFor={`glossary-rating-${activity.id}-${entry.id}`}>Your rating</label>
+          <select id={`glossary-rating-${activity.id}-${entry.id}`} name="rating"
+            defaultValue={entry.myRating ?? 5}>
+            {[5, 4, 3, 2, 1].map(rating => <option key={rating} value={rating}>{rating} / 5</option>)}
+          </select>
+          <button disabled={busy}>Rate entry</button>
+        </form>}
         {(entry.userId === userId || canManage) && <button type="button" disabled={busy}
           onClick={() => void perform(async () => {
             await request<void>(`/api/lms/activities/${activity.id}/glossary/entries/${entry.id}`, token, 'DELETE')
@@ -132,11 +269,13 @@ export default function ChoiceGlossaryTools({activities, token, userId, canManag
         void perform(async () => {
           await request(`/api/lms/activities/${activity.id}/glossary/entries`, token, 'POST', {
             concept: concepts[activity.id] ?? '', definition: definitions[activity.id] ?? '',
+            aliases: (aliases[activity.id] ?? '').split(/\r?\n/).map(alias => alias.trim()).filter(Boolean),
           })
           setConcepts(current => ({...current, [activity.id]: ''}))
           setDefinitions(current => ({...current, [activity.id]: ''}))
+          setAliases(current => ({...current, [activity.id]: ''}))
           await refresh()
-          setNotice('Glossary entry added.')
+          setNotice('Glossary entry submitted.')
         })
       }}>
         <h4>Add an entry</h4>
@@ -148,6 +287,10 @@ export default function ChoiceGlossaryTools({activities, token, userId, canManag
         <textarea id={`glossary-definition-${activity.id}`} maxLength={10000} required
           value={definitions[activity.id] ?? ''} onChange={event =>
             setDefinitions(current => ({...current, [activity.id]: event.target.value}))} />
+        <label htmlFor={`glossary-aliases-${activity.id}`}>Aliases (one per line)</label>
+        <textarea id={`glossary-aliases-${activity.id}`} maxLength={5200}
+          value={aliases[activity.id] ?? ''} onChange={event =>
+            setAliases(current => ({...current, [activity.id]: event.target.value}))} />
         <button disabled={busy}>Add entry</button>
       </form>
     </details>)}

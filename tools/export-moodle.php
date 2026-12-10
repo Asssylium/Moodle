@@ -43,6 +43,8 @@ $notifications = [];
 $groups = [];
 $groupings = [];
 $completions = [];
+$quizattempts = [];
+$forumdiscussions = [];
 $skippedfiles = 0;
 $skippedhistoryrecords = 0;
 $filebytes = 0;
@@ -165,6 +167,119 @@ foreach ($DB->get_records_select('course', 'id > 1', null, 'id', 'id,fullname,su
             'name' => mb_substr($grouping->name, 0, 254, 'UTF-8'),
             'groupIds' => $groupids,
         ];
+    }
+
+    foreach ($DB->get_records_sql(
+        "SELECT qa.id, cm.id AS activityid, qa.userid, qa.attempt, qa.state, qa.timestart,
+                qa.timefinish, qa.sumgrades, q.sumgrades AS quizsumgrades, qa.uniqueid
+           FROM {quiz_attempts} qa
+           JOIN {quiz} q ON q.id = qa.quiz
+           JOIN {course_modules} cm ON cm.course = :courseid AND cm.instance = q.id
+           JOIN {modules} m ON m.id = cm.module AND m.name = 'quiz'
+          ORDER BY qa.id",
+        ['courseid' => $course->id]
+    ) as $attempt) {
+        if (!isset($userids[$attempt->userid]) || !isset($activityids[$attempt->activityid])) {
+            $skippedhistoryrecords++;
+            continue;
+        }
+        if (count($quizattempts) >= 500000) {
+            $skippedhistoryrecords++;
+            continue;
+        }
+        $responses = [];
+        foreach ($DB->get_records_sql(
+            "SELECT attempt.slot, attempt.questionid, attempt.questionsummary, attempt.responsesummary,
+                    attempt.maxmark, step.fraction
+               FROM {question_attempts} attempt
+               LEFT JOIN {question_attempt_steps} step
+                 ON step.questionattemptid = attempt.id
+                AND step.sequencenumber = (
+                    SELECT MAX(latest.sequencenumber)
+                      FROM {question_attempt_steps} latest
+                     WHERE latest.questionattemptid = attempt.id)
+              WHERE attempt.questionusageid = :usageid
+              ORDER BY attempt.slot",
+            ['usageid' => $attempt->uniqueid]
+        ) as $response) {
+            $maxpoints = (float)$response->maxmark;
+            $responses[] = [
+                'questionId' => (int)$response->questionid,
+                'prompt' => mb_substr(html_to_text($response->questionsummary ?? ''), 0, 2000, 'UTF-8'),
+                'answer' => mb_substr(html_to_text($response->responsesummary ?? ''), 0, 10000, 'UTF-8'),
+                'maxPoints' => $maxpoints,
+                'awardedPoints' => $response->fraction === null ? null :
+                    round((float)$response->fraction * $maxpoints, 2),
+            ];
+        }
+        $grade = $attempt->sumgrades === null || (float)$attempt->quizsumgrades <= 0 ? null :
+            min(100, max(0, round(((float)$attempt->sumgrades / (float)$attempt->quizsumgrades) * 100, 2)));
+        $quizattempts[] = [
+            'id' => (int)$attempt->id,
+            'courseId' => (int)$course->id,
+            'activityId' => (int)$attempt->activityid,
+            'userId' => (int)$attempt->userid,
+            'attemptNumber' => (int)$attempt->attempt,
+            'state' => mb_substr($attempt->state, 0, 30, 'UTF-8'),
+            'startedAt' => (int)$attempt->timestart,
+            'finishedAt' => empty($attempt->timefinish) ? null : (int)$attempt->timefinish,
+            'grade' => $grade,
+            'responses' => $responses,
+        ];
+    }
+
+    $discussionRows = $DB->get_records_sql(
+        "SELECT discussion.id AS discussionid, cm.id AS activityid, discussion.userid AS discussionuserid,
+                discussion.name, post.id AS postid, post.parent,
+                post.userid AS postuserid, post.message, post.created
+           FROM {forum_discussions} discussion
+           JOIN {forum} forum ON forum.id = discussion.forum
+           JOIN {course_modules} cm ON cm.course = :courseid AND cm.instance = forum.id
+           JOIN {modules} m ON m.id = cm.module AND m.name = 'forum'
+           JOIN {forum_posts} post ON post.discussion = discussion.id
+          ORDER BY discussion.id, post.created, post.id",
+        ['courseid' => $course->id]
+    );
+    $courseDiscussions = [];
+    foreach ($discussionRows as $row) {
+        if (!isset($activityids[$row->activityid]) || !isset($userids[$row->discussionuserid]) ||
+            !isset($userids[$row->postuserid])) {
+            $skippedhistoryrecords++;
+            continue;
+        }
+        if (!isset($courseDiscussions[$row->discussionid])) {
+            $courseDiscussions[$row->discussionid] = [
+                'id' => (int)$row->discussionid,
+                'courseId' => (int)$course->id,
+                'activityId' => (int)$row->activityid,
+                'userId' => (int)$row->discussionuserid,
+                'title' => mb_substr($row->name ?: 'Forum discussion', 0, 255, 'UTF-8'),
+                'createdAt' => (int)$row->created,
+                'posts' => [],
+            ];
+        }
+        $courseDiscussions[$row->discussionid]['posts'][] = [
+            'id' => (int)$row->postid,
+            'parentPostId' => (int)$row->parent > 0 ? (int)$row->parent : null,
+            'userId' => (int)$row->postuserid,
+            'body' => mb_substr(html_to_text($row->message ?? ''), 0, 10000, 'UTF-8'),
+            'createdAt' => (int)$row->created,
+        ];
+    }
+    foreach ($courseDiscussions as $discussion) {
+        $postids = array_fill_keys(array_column($discussion['posts'], 'id'), true);
+        foreach ($discussion['posts'] as &$post) {
+            if ($post['parentPostId'] !== null && !isset($postids[$post['parentPostId']])) {
+                $post['parentPostId'] = null;
+                $skippedhistoryrecords++;
+            }
+        }
+        unset($post);
+        if (count($forumdiscussions) >= 500000 || count($discussion['posts']) > 1000) {
+            $skippedhistoryrecords++;
+            continue;
+        }
+        $forumdiscussions[] = $discussion;
     }
 
     foreach ($DB->get_records('course_completions', ['course' => $course->id], 'id') as $completion) {
@@ -482,13 +597,16 @@ $package = [
     'messages' => $messages,
     'notifications' => $notifications,
     'files' => $files,
+    'quizAttempts' => $quizattempts,
+    'forumDiscussions' => $forumdiscussions,
     'skippedFiles' => $skippedfiles,
     'skippedHistoryRecords' => $skippedhistoryrecords,
     'unsupportedModules' => array_keys($unsupportedmodules),
 ];
 if (count($users) > 100000 || count($courses) > 10000 || count($groups) > 100000 ||
     count($groupings) > 100000 ||
-    count($completions) > 1000000 || count($grades) > 1000000 || count($messages) > 500000) {
+    count($completions) > 1000000 || count($grades) > 1000000 || count($messages) > 500000 ||
+    count($quizattempts) > 500000 || count($forumdiscussions) > 500000) {
     fwrite(STDERR, "Moodle export exceeds importer record-count limits; reduce export scope.\n");
     exit(1);
 }
@@ -507,5 +625,7 @@ if (file_put_contents($outputpath, $json, LOCK_EX) === false) {
 }
 fwrite(STDOUT, "Exported " . count($users) . " users, " . count($courses) . " courses, " .
     count($files) . " files (" . $skippedfiles . " skipped), " . count($grades) . " grades, and " .
-    count($messages) . " messages (" . $skippedhistoryrecords . " records skipped because their users are unavailable). Unsupported activity modules: " .
+    count($messages) . " messages, " . count($quizattempts) . " quiz attempts, and " .
+    count($forumdiscussions) . " forum discussions (" . $skippedhistoryrecords .
+    " history records skipped because their users or source activities are unavailable). Unsupported activity modules: " .
     implode(', ', array_keys($unsupportedmodules)) . "\n");

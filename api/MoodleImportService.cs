@@ -26,6 +26,8 @@ public sealed record MoodleImportPackage(string SourceKey, IReadOnlyList<MoodleI
     public IReadOnlyList<MoodleImportMessage> Messages { get; init; } = [];
     public IReadOnlyList<MoodleImportNotification> Notifications { get; init; } = [];
     public IReadOnlyList<MoodleImportFile> Files { get; init; } = [];
+    public IReadOnlyList<MoodleImportQuizAttempt> QuizAttempts { get; init; } = [];
+    public IReadOnlyList<MoodleImportForumDiscussion> ForumDiscussions { get; init; } = [];
     public int SkippedFiles { get; init; }
     public int SkippedHistoryRecords { get; init; }
 }
@@ -49,12 +51,23 @@ public sealed record MoodleImportMessage(long Id, long ConversationId, long Send
 public sealed record MoodleImportFile(long Id, long? CourseId, long? ActivityId, long? UserId, string Component,
     string FileArea, long ItemId, string FilePath, string FileName, string ContentType,
     string ContentBase64, long TimeCreated, bool IsPrivate = false);
+public sealed record MoodleImportQuizResponse(long QuestionId, string Prompt, string Answer,
+    decimal MaxPoints, decimal? AwardedPoints);
+public sealed record MoodleImportQuizAttempt(long Id, long CourseId, long ActivityId, long UserId,
+    int AttemptNumber, string State, long StartedAt, long? FinishedAt, decimal? Grade,
+    IReadOnlyList<MoodleImportQuizResponse> Responses);
+public sealed record MoodleImportForumPost(long Id, long? ParentPostId, long UserId, string Body, long CreatedAt);
+public sealed record MoodleImportForumDiscussion(long Id, long CourseId, long ActivityId, long UserId,
+    string Title, long CreatedAt, IReadOnlyList<MoodleImportForumPost> Posts);
 public sealed record ImportedAccount(int Id, string Email);
 public sealed record MoodleImportResult(int UsersCreated, int CoursesCreated, int SectionsCreated,
     int ActivitiesCreated, int EnrolmentsCreated, IReadOnlyList<string> UnsupportedModules,
     IReadOnlyList<ImportedAccount> AccountsNeedingPasswordReset, int FilesImported = 0, int GradesImported = 0,
     int MessagesImported = 0, int GroupsImported = 0, int CompletionsImported = 0, int FilesSkipped = 0,
-    int HistoryRecordsSkipped = 0, int NotificationsImported = 0);
+    int HistoryRecordsSkipped = 0, int NotificationsImported = 0,
+    IReadOnlyList<MoodleImportDifference>? Differences = null, int QuizAttemptsImported = 0,
+    int ForumDiscussionsImported = 0);
+public sealed record MoodleImportDifference(string Entity, int MissingFromExport);
 
 public sealed class MoodleImportService(IConfiguration configuration) {
     private readonly PasswordHasher<LmsUser> hasher = new();
@@ -72,6 +85,8 @@ public sealed class MoodleImportService(IConfiguration configuration) {
         var notificationsImported = 0;
         var groupsImported = 0;
         var completionsImported = 0;
+        var quizAttemptsImported = 0;
+        var forumDiscussionsImported = 0;
         var accountsNeedingPasswordReset = new List<ImportedAccount>();
         var userIds = new Dictionary<long, int>();
         var courseIds = new Dictionary<long, int>();
@@ -80,6 +95,11 @@ public sealed class MoodleImportService(IConfiguration configuration) {
         await using var db = Connect();
         await db.OpenAsync(ct);
         await using var transaction = (SqlTransaction)await db.BeginTransactionAsync(ct);
+        var differences = new List<MoodleImportDifference>();
+        await AddMappedEntityDifferencesAsync(db, transaction, package, differences, ct);
+        await AddEnrolmentDifferencesAsync(db, transaction, package, differences, ct);
+        await AddGroupEntityDifferencesAsync(db, transaction, package, differences, ct);
+        await AddActivityHistoryDifferencesAsync(db, transaction, package, differences, ct);
 
         foreach (var sourceUser in package.Users) {
             var mappedId = await FindMappingAsync(db, transaction, package.SourceKey, "user", sourceUser.Id, ct);
@@ -106,8 +126,13 @@ public sealed class MoodleImportService(IConfiguration configuration) {
                 await SaveMappingAsync(db, transaction, package.SourceKey, "user", sourceUser.Id, mappedId.Value, ct);
             }
             else {
-                await using var update = new SqlCommand(
-                    "UPDATE dbo.lms_users SET is_suspended = @suspended WHERE id = @id", db, transaction);
+                await using var update = new SqlCommand("""
+                    UPDATE dbo.lms_users
+                    SET email = @email, display_name = @name, is_suspended = @suspended
+                    WHERE id = @id
+                    """, db, transaction);
+                Param(update, "@email", sourceUser.Email.Trim().ToLowerInvariant());
+                Param(update, "@name", sourceUser.DisplayName.Trim());
                 Param(update, "@suspended", sourceUser.Suspended);
                 Param(update, "@id", mappedId.Value);
                 await update.ExecuteNonQueryAsync(ct);
@@ -136,8 +161,14 @@ public sealed class MoodleImportService(IConfiguration configuration) {
             }
             else {
                 await using var update = new SqlCommand(
-                    "UPDATE dbo.lms_courses SET visible = @visible, group_mode = @groupMode WHERE id = @id",
+                    """
+                    UPDATE dbo.lms_courses
+                    SET title = @title, summary = @summary, visible = @visible, group_mode = @groupMode
+                    WHERE id = @id
+                    """,
                     db, transaction);
+                Param(update, "@title", sourceCourse.Title.Trim());
+                Param(update, "@summary", sourceCourse.Summary.Trim());
                 Param(update, "@visible", sourceCourse.Visible);
                 Param(update, "@groupMode", sourceCourse.GroupMode);
                 Param(update, "@id", targetCourseId.Value);
@@ -166,8 +197,17 @@ public sealed class MoodleImportService(IConfiguration configuration) {
                 }
                 else {
                     await using var update = new SqlCommand(
-                        "UPDATE dbo.lms_sections SET visible = @visible, availability_json = @availability WHERE id = @id",
+                        """
+                        UPDATE dbo.lms_sections
+                        SET course_id = @course, section_number = @number, name = @name, summary = @summary,
+                            visible = @visible, availability_json = @availability
+                        WHERE id = @id
+                        """,
                         db, transaction);
+                    Param(update, "@course", targetCourseId.Value);
+                    Param(update, "@number", sourceSection.Number);
+                    Param(update, "@name", sourceSection.Name.Trim());
+                    Param(update, "@summary", sourceSection.Summary.Trim());
                     Param(update, "@visible", sourceSection.Visible);
                     AddAvailabilityParam(update, "@availability", sourceSection.Availability);
                     Param(update, "@id", targetSectionId.Value);
@@ -180,13 +220,23 @@ public sealed class MoodleImportService(IConfiguration configuration) {
                         await using var update = new SqlCommand(
                             """
                             UPDATE dbo.lms_activities
-                            SET visible = @visible, availability_json = @availability,
-                                group_mode = @groupMode, group_members_only = @membersOnly,
+                            SET section_id = @section, type = @type, title = @title, content = @content,
+                                url = @url, source_plugin = @plugin, visible = @visible,
+                                availability_json = @availability, group_mode = @groupMode,
+                                group_members_only = @membersOnly,
                                 grouping_source_key = CASE WHEN @groupingId IS NULL THEN NULL ELSE @source END,
                                 grouping_source_id = @groupingId
                             WHERE id = @id
                             """,
                             db, transaction);
+                        Param(update, "@section", targetSectionId.Value);
+                        Param(update, "@type", sourceActivity.Type);
+                        Param(update, "@title", sourceActivity.Title.Trim());
+                        Param(update, "@content", sourceActivity.Content);
+                        update.Parameters.Add("@url", SqlDbType.NVarChar, 2048).Value =
+                            sourceActivity.Type == "url" ? (object)sourceActivity.Url!.Trim() : DBNull.Value;
+                        update.Parameters.Add("@plugin", SqlDbType.NVarChar, 100).Value =
+                            (object?)sourceActivity.SourcePlugin ?? DBNull.Value;
                         Param(update, "@visible", sourceActivity.Visible);
                         AddAvailabilityParam(update, "@availability", sourceActivity.Availability);
                         Param(update, "@groupMode", sourceActivity.GroupMode);
@@ -249,6 +299,21 @@ public sealed class MoodleImportService(IConfiguration configuration) {
                 Param(enrol, "@user", userId);
                 Param(enrol, "@role", enrolment.Role);
                 enrolmentsCreated += Convert.ToInt32(await enrol.ExecuteScalarAsync(ct));
+                await using var enrolmentMap = new SqlCommand("""
+                    UPDATE dbo.lms_moodle_enrolment_map
+                    SET course_id = @course, user_id = @user
+                    WHERE source_key = @source AND source_course_id = @sourceCourse AND source_user_id = @sourceUser;
+                    IF @@ROWCOUNT = 0
+                        INSERT INTO dbo.lms_moodle_enrolment_map
+                            (source_key, source_course_id, source_user_id, course_id, user_id)
+                        VALUES (@source, @sourceCourse, @sourceUser, @course, @user);
+                    """, db, transaction);
+                Param(enrolmentMap, "@source", package.SourceKey.ToLowerInvariant());
+                Param(enrolmentMap, "@sourceCourse", sourceCourse.Id);
+                Param(enrolmentMap, "@sourceUser", enrolment.UserId);
+                Param(enrolmentMap, "@course", targetCourseId.Value);
+                Param(enrolmentMap, "@user", userId);
+                await enrolmentMap.ExecuteNonQueryAsync(ct);
             }
         }
 
@@ -291,17 +356,8 @@ public sealed class MoodleImportService(IConfiguration configuration) {
                     Param(command, "@user", memberUserId);
                 }, ct);
             }
-            await using var removeMissingMembers = new SqlCommand("""
-                DELETE gm
-                FROM dbo.lms_moodle_group_members gm
-                WHERE gm.source_key = @source AND gm.source_group_id = @sourceGroup
-                    AND NOT EXISTS (SELECT 1 FROM OPENJSON(@memberIds) ids
-                        WHERE TRY_CONVERT(INT, ids.[value]) = gm.user_id)
-                """, db, transaction);
-            Param(removeMissingMembers, "@source", package.SourceKey.ToLowerInvariant());
-            Param(removeMissingMembers, "@sourceGroup", group.Id);
-            Param(removeMissingMembers, "@memberIds", JsonSerializer.Serialize(groupMemberIds));
-            await removeMissingMembers.ExecuteNonQueryAsync(ct);
+            await AddGroupMembershipDifferenceAsync(db, transaction, package.SourceKey, group.Id,
+                groupMemberIds, differences, ct);
         }
 
         foreach (var grouping in package.Groupings) {
@@ -333,16 +389,8 @@ public sealed class MoodleImportService(IConfiguration configuration) {
                 Param(addGroup, "@group", groupId);
                 await addGroup.ExecuteNonQueryAsync(ct);
             }
-            await using var removeMissingGroups = new SqlCommand("""
-                DELETE gg FROM dbo.lms_moodle_grouping_groups gg
-                WHERE gg.source_key = @source AND gg.source_grouping_id = @grouping
-                    AND NOT EXISTS (SELECT 1 FROM OPENJSON(@groupIds) ids
-                        WHERE TRY_CONVERT(BIGINT, ids.[value]) = gg.source_group_id)
-                """, db, transaction);
-            Param(removeMissingGroups, "@source", package.SourceKey.ToLowerInvariant());
-            Param(removeMissingGroups, "@grouping", grouping.Id);
-            Param(removeMissingGroups, "@groupIds", JsonSerializer.Serialize(groupIds));
-            await removeMissingGroups.ExecuteNonQueryAsync(ct);
+            await AddGroupingMembershipDifferenceAsync(db, transaction, package.SourceKey, grouping.Id,
+                groupIds, differences, ct);
         }
 
         foreach (var completion in package.Completions) {
@@ -488,18 +536,6 @@ public sealed class MoodleImportService(IConfiguration configuration) {
             if (message.DeletedForUserIds is not null) {
                 var deletedUserIds = message.DeletedForUserIds.Select(sourceUserId => userIds[sourceUserId])
                     .Distinct().ToArray();
-                await using (var removeMissingDeletions = new SqlCommand("""
-                    DELETE deletion
-                    FROM dbo.lms_moodle_message_deletions deletion
-                    WHERE deletion.source_key = @source AND deletion.source_message_id = @message
-                        AND NOT EXISTS (SELECT 1 FROM OPENJSON(@userIds) ids
-                            WHERE TRY_CONVERT(INT, ids.[value]) = deletion.user_id)
-                    """, db, transaction)) {
-                    Param(removeMissingDeletions, "@source", package.SourceKey.ToLowerInvariant());
-                    Param(removeMissingDeletions, "@message", message.Id);
-                    Param(removeMissingDeletions, "@userIds", JsonSerializer.Serialize(deletedUserIds));
-                    await removeMissingDeletions.ExecuteNonQueryAsync(ct);
-                }
                 foreach (var deletedUserId in deletedUserIds) {
                     await ExecuteScalarIntAsync(db, transaction, """
                         IF NOT EXISTS (SELECT 1 FROM dbo.lms_moodle_message_deletions
@@ -517,19 +553,6 @@ public sealed class MoodleImportService(IConfiguration configuration) {
                 }
             }
             if (message.ReadByUsers is not null) {
-                var readByUserIds = message.ReadByUsers.Select(read => userIds[read.UserId]).Distinct().ToArray();
-                await using (var removeMissingReads = new SqlCommand("""
-                    DELETE readState
-                    FROM dbo.lms_moodle_message_reads readState
-                    WHERE readState.source_key = @source AND readState.source_message_id = @message
-                        AND NOT EXISTS (SELECT 1 FROM OPENJSON(@userIds) ids
-                            WHERE TRY_CONVERT(INT, ids.[value]) = readState.user_id)
-                    """, db, transaction)) {
-                    Param(removeMissingReads, "@source", package.SourceKey.ToLowerInvariant());
-                    Param(removeMissingReads, "@message", message.Id);
-                    Param(removeMissingReads, "@userIds", JsonSerializer.Serialize(readByUserIds));
-                    await removeMissingReads.ExecuteNonQueryAsync(ct);
-                }
                 foreach (var read in message.ReadByUsers) {
                     await ExecuteScalarIntAsync(db, transaction, """
                         UPDATE dbo.lms_moodle_message_reads
@@ -580,6 +603,64 @@ public sealed class MoodleImportService(IConfiguration configuration) {
                 Param(command, "@sent", UnixTime(notification.TimeCreated));
                 command.Parameters.Add("@read", SqlDbType.DateTime2).Value =
                     notification.TimeRead is long read ? UnixTime(read) : DBNull.Value;
+            }, ct);
+        }
+
+        foreach (var attempt in package.QuizAttempts) {
+            var responseJson = JsonSerializer.Serialize(attempt.Responses);
+            quizAttemptsImported += await ExecuteScalarIntAsync(db, transaction, """
+                UPDATE dbo.lms_moodle_quiz_attempt_history
+                SET activity_id = @activity, user_id = @user, attempt_number = @attemptNumber,
+                    state = @state, grade = @grade, started_at = @started, finished_at = @finished,
+                    responses_json = @responses
+                WHERE source_key = @source AND source_attempt_id = @attemptId;
+                IF @@ROWCOUNT = 0 BEGIN
+                    INSERT INTO dbo.lms_moodle_quiz_attempt_history
+                        (source_key, source_attempt_id, activity_id, user_id, attempt_number,
+                         state, grade, started_at, finished_at, responses_json)
+                    VALUES (@source, @attemptId, @activity, @user, @attemptNumber,
+                         @state, @grade, @started, @finished, @responses);
+                    SELECT 1;
+                END ELSE SELECT 1;
+                """, command => {
+                Param(command, "@source", package.SourceKey.ToLowerInvariant());
+                Param(command, "@attemptId", attempt.Id);
+                Param(command, "@activity", activityIds[attempt.ActivityId]);
+                Param(command, "@user", userIds[attempt.UserId]);
+                Param(command, "@attemptNumber", attempt.AttemptNumber);
+                Param(command, "@state", attempt.State);
+                command.Parameters.Add("@grade", SqlDbType.Decimal).Value =
+                    (object?)attempt.Grade ?? DBNull.Value;
+                command.Parameters["@grade"].Precision = 5;
+                command.Parameters["@grade"].Scale = 2;
+                Param(command, "@started", UnixTime(attempt.StartedAt));
+                command.Parameters.Add("@finished", SqlDbType.DateTime2).Value =
+                    attempt.FinishedAt is long finished ? UnixTime(finished) : DBNull.Value;
+                Param(command, "@responses", responseJson);
+            }, ct);
+        }
+
+        foreach (var discussion in package.ForumDiscussions) {
+            var posts = discussion.Posts.Select(post => post with { UserId = userIds[post.UserId] }).ToArray();
+            forumDiscussionsImported += await ExecuteScalarIntAsync(db, transaction, """
+                UPDATE dbo.lms_moodle_forum_discussion_history
+                SET activity_id = @activity, user_id = @user, title = @title,
+                    created_at = @created, posts_json = @posts
+                WHERE source_key = @source AND source_discussion_id = @discussionId;
+                IF @@ROWCOUNT = 0 BEGIN
+                    INSERT INTO dbo.lms_moodle_forum_discussion_history
+                        (source_key, source_discussion_id, activity_id, user_id, title, created_at, posts_json)
+                    VALUES (@source, @discussionId, @activity, @user, @title, @created, @posts);
+                    SELECT 1;
+                END ELSE SELECT 1;
+                """, command => {
+                Param(command, "@source", package.SourceKey.ToLowerInvariant());
+                Param(command, "@discussionId", discussion.Id);
+                Param(command, "@activity", activityIds[discussion.ActivityId]);
+                Param(command, "@user", userIds[discussion.UserId]);
+                Param(command, "@title", discussion.Title);
+                Param(command, "@created", UnixTime(discussion.CreatedAt));
+                Param(command, "@posts", JsonSerializer.Serialize(posts));
             }, ct);
         }
 
@@ -663,7 +744,185 @@ public sealed class MoodleImportService(IConfiguration configuration) {
             package.UnsupportedModules.Distinct(StringComparer.OrdinalIgnoreCase).ToArray(),
             accountsNeedingPasswordReset.DistinctBy(account => account.Id).ToArray(), filesImported, gradesImported,
             messagesImported, groupsImported, completionsImported, package.SkippedFiles,
-            package.SkippedHistoryRecords, notificationsImported);
+            package.SkippedHistoryRecords, notificationsImported, differences, quizAttemptsImported,
+            forumDiscussionsImported);
+    }
+
+    private static async Task AddMappedEntityDifferencesAsync(SqlConnection db, SqlTransaction transaction,
+        MoodleImportPackage package, List<MoodleImportDifference> differences, CancellationToken ct) {
+        var sourceKey = package.SourceKey.ToLowerInvariant();
+        var entityIds = new (string Name, string Type, long[] Ids)[] {
+            ("users", "user", package.Users.Select(item => item.Id).ToArray()),
+            ("courses", "course", package.Courses.Select(item => item.Id).ToArray()),
+            ("sections", "section", package.Courses.SelectMany(course => course.Sections)
+                .Select(item => item.Id).ToArray()),
+            ("activities", "activity", package.Courses.SelectMany(course => course.Sections)
+                .SelectMany(section => section.Activities).Select(item => item.Id).ToArray()),
+        };
+        foreach (var (name, type, ids) in entityIds) {
+            await using var command = new SqlCommand("""
+                SELECT COUNT(*) FROM dbo.lms_moodle_import_map mapped
+                WHERE mapped.source_key = @source AND mapped.entity_type = @type
+                    AND NOT EXISTS (SELECT 1 FROM OPENJSON(@ids) sourceId
+                        WHERE TRY_CONVERT(BIGINT, sourceId.[value]) = mapped.source_id)
+                """, db, transaction);
+            Param(command, "@source", sourceKey);
+            Param(command, "@type", type);
+            Param(command, "@ids", JsonSerializer.Serialize(ids));
+            var missing = Convert.ToInt32(await command.ExecuteScalarAsync(ct));
+            if (missing > 0) differences.Add(new MoodleImportDifference(name, missing));
+        }
+    }
+
+    private static async Task AddGroupEntityDifferencesAsync(SqlConnection db, SqlTransaction transaction,
+        MoodleImportPackage package, List<MoodleImportDifference> differences, CancellationToken ct) {
+        var source = package.SourceKey.ToLowerInvariant();
+        var groupIds = package.Groups.Select(group => group.Id).ToArray();
+        var groupingIds = package.Groupings.Select(grouping => grouping.Id).ToArray();
+        await AddMissingDifferenceAsync(db, transaction, """
+            SELECT COUNT(*) FROM dbo.lms_moodle_groups item
+            WHERE item.source_key = @source AND NOT EXISTS (
+                SELECT 1 FROM OPENJSON(@ids) sourceId
+                WHERE TRY_CONVERT(BIGINT, sourceId.[value]) = item.source_group_id)
+            """, "groups", source, groupIds, differences, ct);
+        await AddMissingDifferenceAsync(db, transaction, """
+            SELECT COUNT(*) FROM dbo.lms_moodle_groupings item
+            WHERE item.source_key = @source AND NOT EXISTS (
+                SELECT 1 FROM OPENJSON(@ids) sourceId
+                WHERE TRY_CONVERT(BIGINT, sourceId.[value]) = item.source_grouping_id)
+            """, "groupings", source, groupingIds, differences, ct);
+    }
+
+    private static async Task AddEnrolmentDifferencesAsync(SqlConnection db, SqlTransaction transaction,
+        MoodleImportPackage package, List<MoodleImportDifference> differences, CancellationToken ct) {
+        var currentEnrolments = package.Courses.SelectMany(course => course.Enrolments.Select(enrolment =>
+            new { CourseId = course.Id, UserId = enrolment.UserId })).ToArray();
+        await using var command = new SqlCommand("""
+            SELECT COUNT(*) FROM dbo.lms_moodle_enrolment_map existing
+            WHERE existing.source_key = @source AND NOT EXISTS (
+                SELECT 1 FROM OPENJSON(@enrolments) WITH (
+                    courseId BIGINT '$.CourseId', userId BIGINT '$.UserId') currentEnrolment
+                WHERE currentEnrolment.courseId = existing.source_course_id
+                    AND currentEnrolment.userId = existing.source_user_id)
+            """, db, transaction);
+        Param(command, "@source", package.SourceKey.ToLowerInvariant());
+        Param(command, "@enrolments", JsonSerializer.Serialize(currentEnrolments));
+        var missing = Convert.ToInt32(await command.ExecuteScalarAsync(ct));
+        if (missing > 0) differences.Add(new MoodleImportDifference("enrolments", missing));
+    }
+
+    private static async Task AddActivityHistoryDifferencesAsync(SqlConnection db, SqlTransaction transaction,
+        MoodleImportPackage package, List<MoodleImportDifference> differences, CancellationToken ct) {
+        var source = package.SourceKey.ToLowerInvariant();
+        await AddMissingDifferenceAsync(db, transaction, """
+            SELECT COUNT(*) FROM dbo.lms_moodle_grades item
+            WHERE item.source_key = @source AND NOT EXISTS (
+                SELECT 1 FROM OPENJSON(@ids) sourceId
+                WHERE TRY_CONVERT(BIGINT, sourceId.[value]) = item.source_grade_id)
+            """, "grades", source, package.Grades.Select(item => item.Id).ToArray(), differences, ct);
+        await AddMissingDifferenceAsync(db, transaction, """
+            SELECT COUNT(*) FROM dbo.lms_moodle_messages item
+            WHERE item.source_key = @source AND NOT EXISTS (
+                SELECT 1 FROM OPENJSON(@ids) sourceId
+                WHERE TRY_CONVERT(BIGINT, sourceId.[value]) = item.source_message_id)
+            """, "messages", source, package.Messages.Select(item => item.Id).ToArray(), differences, ct);
+        await AddMissingDifferenceAsync(db, transaction, """
+            SELECT COUNT(*) FROM dbo.lms_moodle_notifications item
+            WHERE item.source_key = @source AND NOT EXISTS (
+                SELECT 1 FROM OPENJSON(@ids) sourceId
+                WHERE TRY_CONVERT(BIGINT, sourceId.[value]) = item.source_notification_id)
+            """, "notifications", source, package.Notifications.Select(item => item.Id).ToArray(),
+            differences, ct);
+        await AddMissingDifferenceAsync(db, transaction, """
+            SELECT COUNT(*) FROM dbo.lms_moodle_quiz_attempt_history item
+            WHERE item.source_key = @source AND NOT EXISTS (
+                SELECT 1 FROM OPENJSON(@ids) sourceId
+                WHERE TRY_CONVERT(BIGINT, sourceId.[value]) = item.source_attempt_id)
+            """, "quiz-attempts", source, package.QuizAttempts.Select(item => item.Id).ToArray(),
+            differences, ct);
+        await AddMissingDifferenceAsync(db, transaction, """
+            SELECT COUNT(*) FROM dbo.lms_moodle_forum_discussion_history item
+            WHERE item.source_key = @source AND NOT EXISTS (
+                SELECT 1 FROM OPENJSON(@ids) sourceId
+                WHERE TRY_CONVERT(BIGINT, sourceId.[value]) = item.source_discussion_id)
+            """, "forum-discussions", source, package.ForumDiscussions.Select(item => item.Id).ToArray(),
+            differences, ct);
+        var completions = package.Completions.Select(item => new {
+            CourseId = item.CourseId, UserId = item.UserId, ActivityId = item.ActivityId ?? 0,
+        }).ToArray();
+        await using (var command = new SqlCommand("""
+            SELECT COUNT(*) FROM dbo.lms_moodle_completions existing
+            WHERE existing.source_key = @source AND NOT EXISTS (
+                SELECT 1 FROM OPENJSON(@items) WITH (
+                    courseId BIGINT '$.CourseId', userId BIGINT '$.UserId', activityId BIGINT '$.ActivityId') currentItem
+                WHERE currentItem.courseId = existing.source_course_id
+                    AND currentItem.userId = existing.source_user_id
+                    AND currentItem.activityId = existing.source_activity_id)
+            """, db, transaction)) {
+            Param(command, "@source", source);
+            Param(command, "@items", JsonSerializer.Serialize(completions));
+            var missing = Convert.ToInt32(await command.ExecuteScalarAsync(ct));
+            if (missing > 0) differences.Add(new MoodleImportDifference("completions", missing));
+        }
+        await using (var command = new SqlCommand("""
+            SELECT COUNT(*) FROM (
+                SELECT file.source_file_id
+                FROM dbo.lms_files file
+                WHERE file.source_key = @source AND file.source_file_id IS NOT NULL
+                UNION ALL
+                SELECT file.source_file_id
+                FROM dbo.lms_moodle_private_files file
+                WHERE file.source_key = @source
+            ) existing
+            WHERE NOT EXISTS (SELECT 1 FROM OPENJSON(@ids) sourceId
+                WHERE TRY_CONVERT(BIGINT, sourceId.[value]) = existing.source_file_id)
+            """, db, transaction)) {
+            Param(command, "@source", source);
+            Param(command, "@ids", JsonSerializer.Serialize(package.Files.Select(item => item.Id).ToArray()));
+            var missing = Convert.ToInt32(await command.ExecuteScalarAsync(ct));
+            if (missing > 0) differences.Add(new MoodleImportDifference("files", missing));
+        }
+    }
+
+    private static async Task AddGroupMembershipDifferenceAsync(SqlConnection db, SqlTransaction transaction,
+        string sourceKey, long sourceGroupId, int[] memberIds, List<MoodleImportDifference> differences,
+        CancellationToken ct) {
+        await using var command = new SqlCommand("""
+            SELECT COUNT(*) FROM dbo.lms_moodle_group_members member
+            WHERE member.source_key = @source AND member.source_group_id = @group
+                AND NOT EXISTS (SELECT 1 FROM OPENJSON(@members) currentMember
+                    WHERE TRY_CONVERT(INT, currentMember.[value]) = member.user_id)
+            """, db, transaction);
+        Param(command, "@source", sourceKey.ToLowerInvariant());
+        Param(command, "@group", sourceGroupId);
+        Param(command, "@members", JsonSerializer.Serialize(memberIds));
+        var missing = Convert.ToInt32(await command.ExecuteScalarAsync(ct));
+        if (missing > 0) differences.Add(new MoodleImportDifference($"group-members:{sourceGroupId}", missing));
+    }
+
+    private static async Task AddGroupingMembershipDifferenceAsync(SqlConnection db, SqlTransaction transaction,
+        string sourceKey, long sourceGroupingId, HashSet<long> groupIds,
+        List<MoodleImportDifference> differences, CancellationToken ct) {
+        await using var command = new SqlCommand("""
+            SELECT COUNT(*) FROM dbo.lms_moodle_grouping_groups member
+            WHERE member.source_key = @source AND member.source_grouping_id = @grouping
+                AND NOT EXISTS (SELECT 1 FROM OPENJSON(@groups) currentGroup
+                    WHERE TRY_CONVERT(BIGINT, currentGroup.[value]) = member.source_group_id)
+            """, db, transaction);
+        Param(command, "@source", sourceKey.ToLowerInvariant());
+        Param(command, "@grouping", sourceGroupingId);
+        Param(command, "@groups", JsonSerializer.Serialize(groupIds));
+        var missing = Convert.ToInt32(await command.ExecuteScalarAsync(ct));
+        if (missing > 0) differences.Add(new MoodleImportDifference($"grouping-members:{sourceGroupingId}", missing));
+    }
+
+    private static async Task AddMissingDifferenceAsync(SqlConnection db, SqlTransaction transaction, string sql,
+        string entity, string sourceKey, long[] ids, List<MoodleImportDifference> differences, CancellationToken ct) {
+        await using var command = new SqlCommand(sql, db, transaction);
+        Param(command, "@source", sourceKey);
+        Param(command, "@ids", JsonSerializer.Serialize(ids));
+        var missing = Convert.ToInt32(await command.ExecuteScalarAsync(ct));
+        if (missing > 0) differences.Add(new MoodleImportDifference(entity, missing));
     }
 
     private SqlConnection Connect() {
@@ -680,12 +939,14 @@ public sealed class MoodleImportService(IConfiguration configuration) {
             package.Users is null || package.Courses is null || package.UnsupportedModules is null ||
             package.Groups is null || package.Groupings is null || package.Completions is null || package.Grades is null ||
             package.Messages is null || package.Notifications is null || package.Files is null ||
+            package.QuizAttempts is null || package.ForumDiscussions is null ||
             package.SkippedFiles < 0 ||
             package.SkippedHistoryRecords < 0 ||
             package.Users.Count > 100_000 || package.Courses.Count > 10_000 || package.Groups.Count > 100_000 ||
             package.Groupings.Count > 100_000 ||
             package.Completions.Count > 1_000_000 || package.Grades.Count > 1_000_000 ||
-            package.Messages.Count > 500_000 || package.Notifications.Count > 50_000 || package.Files.Count > 100_000)
+            package.Messages.Count > 500_000 || package.Notifications.Count > 50_000 || package.Files.Count > 100_000 ||
+            package.QuizAttempts.Count > 500_000 || package.ForumDiscussions.Count > 500_000)
             throw new ArgumentException("Import package must contain a SHA-256 source key and supported user/course counts.");
         if (package.Users.Any(user => user is null || user.Id <= 0 || !IsEmail(user.Email) ||
             string.IsNullOrWhiteSpace(user.DisplayName) || user.DisplayName.Length > 200))
@@ -731,11 +992,49 @@ public sealed class MoodleImportService(IConfiguration configuration) {
         var allActivities = allSections.SelectMany(section => section.Activities).ToArray();
         if (allActivities.Select(activity => activity.Id).Distinct().Count() != allActivities.Length)
             throw new ArgumentException("Import activity source IDs must be unique across the package.");
+        var activitiesById = package.Courses.SelectMany(course => course.Sections.SelectMany(section =>
+            section.Activities.Select(activity => (Activity: activity, CourseId: course.Id))))
+            .ToDictionary(item => item.Activity.Id);
         var users = package.Users.Select(user => user.Id).ToHashSet();
         var courses = package.Courses.Select(course => course.Id).ToHashSet();
         var activitiesByCourse = package.Courses.SelectMany(course => course.Sections
             .SelectMany(section => section.Activities.Select(activity => (CourseId: course.Id, ActivityId: activity.Id))))
             .ToHashSet();
+        if (package.QuizAttempts.Any(attempt => attempt is null || attempt.Id <= 0 ||
+            !users.Contains(attempt.UserId) || !activitiesById.TryGetValue(attempt.ActivityId, out var quiz) ||
+            quiz.CourseId != attempt.CourseId || quiz.Activity.Type != "quiz" ||
+            attempt.AttemptNumber is < 0 or > 255 || string.IsNullOrWhiteSpace(attempt.State) ||
+            attempt.State.Length > 30 || attempt.StartedAt is < 0 or > 253402300799 ||
+            attempt.FinishedAt is < 0 or > 253402300799 || attempt.Grade is < 0 or > 100 ||
+            attempt.Responses is null || attempt.Responses.Count > 100 ||
+            attempt.Responses.Any(response => response is null || response.QuestionId <= 0 ||
+                response.Prompt is null || response.Prompt.Length > 2000 ||
+                response.Answer is null || response.Answer.Length > 10000 ||
+                response.MaxPoints is < 0 or > 1_000_000 ||
+                response.AwardedPoints is < -1_000_000 or > 1_000_000)))
+            throw new ArgumentException("Quiz history must reference valid package users and quiz activities.");
+        if (package.QuizAttempts.Select(attempt => attempt.Id).Distinct().Count() != package.QuizAttempts.Count)
+            throw new ArgumentException("Quiz attempt source IDs must be unique.");
+        if (package.ForumDiscussions.Any(discussion => discussion is null || discussion.Id <= 0 ||
+            !users.Contains(discussion.UserId) || !activitiesById.TryGetValue(discussion.ActivityId, out var forum) ||
+            forum.CourseId != discussion.CourseId || forum.Activity.Type != "forum" ||
+            string.IsNullOrWhiteSpace(discussion.Title) || discussion.Title.Length > 255 ||
+            discussion.CreatedAt is < 0 or > 253402300799 || discussion.Posts is null ||
+            discussion.Posts.Count is < 1 or > 1000 ||
+            discussion.Posts.Any(post => post is null || post.Id <= 0 || !users.Contains(post.UserId) ||
+                post.ParentPostId is <= 0 || post.Body is null || post.Body.Length > 10000 ||
+                post.CreatedAt is < 0 or > 253402300799)))
+            throw new ArgumentException("Forum history must reference valid package users and forum activities.");
+        if (package.ForumDiscussions.Select(discussion => discussion.Id).Distinct().Count() !=
+            package.ForumDiscussions.Count ||
+            package.ForumDiscussions.SelectMany(discussion => discussion.Posts).Select(post => post.Id)
+                .Distinct().Count() != package.ForumDiscussions.Sum(discussion => discussion.Posts.Count))
+            throw new ArgumentException("Forum discussion and post source IDs must be unique.");
+        foreach (var discussion in package.ForumDiscussions) {
+            var postIds = discussion.Posts.Select(post => post.Id).ToHashSet();
+            if (discussion.Posts.Any(post => post.ParentPostId is long parentId && !postIds.Contains(parentId)))
+                throw new ArgumentException("Forum replies must reference a post in their imported discussion.");
+        }
         if (package.Groups.Any(group => group is null || group.Id <= 0 || !courses.Contains(group.CourseId) ||
             string.IsNullOrWhiteSpace(group.Name) || group.Name.Length > 254 || group.Description is null ||
             group.Description.Length > 10000 || group.MemberUserIds is null || group.MemberUserIds.Count > 10000 ||

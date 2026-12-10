@@ -120,6 +120,47 @@ public class MoodleImportServiceTests {
     }
 
     [Fact]
+    public async Task ImportRejectsQuizHistoryThatDoesNotReferToAnImportedQuiz() {
+        var package = new MoodleImportPackage(new string('a', 64), [
+            new MoodleImportUser(1, "student@example.com", "Student"),
+        ], [
+            new MoodleImportCourse(1, "Course", "", [], [
+                new MoodleImportSection(1, 0, "General", "", [
+                    new MoodleImportActivity(1, "forum", "Forum", "", null),
+                ]),
+            ]),
+        ], []) {
+            QuizAttempts = [
+                new MoodleImportQuizAttempt(1, 1, 1, 1, 1, "finished", 1, 2, 100,
+                    [new MoodleImportQuizResponse(1, "Question", "Answer", 1, 1)]),
+            ],
+        };
+
+        await Assert.ThrowsAsync<ArgumentException>(() => importer.ImportAsync(package, CancellationToken.None));
+    }
+
+    [Fact]
+    public async Task ImportRejectsForumHistoryContainingUnknownAuthors() {
+        var package = new MoodleImportPackage(new string('a', 64), [
+            new MoodleImportUser(1, "student@example.com", "Student"),
+        ], [
+            new MoodleImportCourse(1, "Course", "", [], [
+                new MoodleImportSection(1, 0, "General", "", [
+                    new MoodleImportActivity(1, "forum", "Forum", "", null),
+                ]),
+            ]),
+        ], []) {
+            ForumDiscussions = [
+                new MoodleImportForumDiscussion(1, 1, 1, 1, "Discussion", 1, [
+                    new MoodleImportForumPost(1, null, 2, "Post", 1),
+                ]),
+            ],
+        };
+
+        await Assert.ThrowsAsync<ArgumentException>(() => importer.ImportAsync(package, CancellationToken.None));
+    }
+
+    [Fact]
     public async Task ImportRejectsReadStateForUsersOutsideThePackage() {
         var package = new MoodleImportPackage(new string('a', 64), [
             new MoodleImportUser(1, "student@example.com", "Student"),
@@ -170,6 +211,8 @@ public class MoodleImportServiceTests {
 
         Assert.NotNull(package);
         Assert.Empty(package.Files);
+        Assert.Empty(package.QuizAttempts);
+        Assert.Empty(package.ForumDiscussions);
         Assert.Empty(package.Notifications);
         Assert.Single(package.Messages);
         Assert.False(package.Users[0].Suspended);

@@ -117,6 +117,9 @@ public static class CoreLmsEndpoints {
             try {
                 return Results.Ok(await importer.ImportAsync(package, ct));
             } catch (ArgumentException error) { return Results.BadRequest(new { message = error.Message }); }
+            catch (SqlException error) when (error.Number is 2601 or 2627) {
+                return Results.Conflict(new { message = "Import conflicts with an existing email or source record." });
+            }
         });
         importEndpoint.WithMetadata(new RequestSizeLimitAttribute(80 * 1024 * 1024));
         lms.MapGet("/activity-types", () => Results.Ok(new[] {
@@ -276,6 +279,11 @@ public static class CoreLmsEndpoints {
             var settings = await repository.QuizSettingsAsync(id, User(context), ct);
             return settings is null ? Results.NotFound() : Results.Ok(settings);
         });
+        lms.MapGet("/activities/{id:int}/quiz/history", async (int id, HttpContext context,
+            LmsInteractiveRepository repository, CancellationToken ct) => {
+            var history = await repository.MoodleQuizHistoryAsync(id, User(context), ct);
+            return history is null ? Results.NotFound() : Results.Ok(history);
+        });
         lms.MapPost("/activities/{id:int}/quiz/questions", async (int id, HttpContext context,
             QuizQuestionRequest request, LmsInteractiveRepository repository, IConfiguration configuration,
             CancellationToken ct) => {
@@ -297,7 +305,7 @@ public static class CoreLmsEndpoints {
             CancellationToken ct) => {
             if (!configuration.GetValue<bool>("Migration:EnableWrites")) return Results.StatusCode(403);
             try {
-                return await repository.SetQuizMaxAttemptsAsync(id, request.MaxAttempts, User(context), ct)
+                return await repository.SetQuizSettingsAsync(id, request, User(context), ct)
                     ? Results.NoContent() : Results.NotFound();
             } catch (ArgumentException error) { return Results.BadRequest(new { message = error.Message }); }
         });
@@ -328,35 +336,91 @@ public static class CoreLmsEndpoints {
             } catch (ArgumentException error) { return Results.BadRequest(new { message = error.Message }); }
             catch (InvalidOperationException error) { return Results.Conflict(new { message = error.Message }); }
         });
+        lms.MapGet("/activities/{id:int}/quiz/attempts/{attemptId:long}/review", async (int id, long attemptId,
+            HttpContext context, LmsInteractiveRepository repository, CancellationToken ct) => {
+            var review = await repository.QuizAttemptReviewAsync(id, attemptId, User(context), ct);
+            return review is null ? Results.NotFound() : Results.Ok(review);
+        });
+        lms.MapPut("/activities/{id:int}/quiz/attempts/{attemptId:long}/grade", async (int id, long attemptId,
+            HttpContext context, QuizManualGradeRequest request, LmsInteractiveRepository repository,
+            IConfiguration configuration, CancellationToken ct) => {
+            if (!configuration.GetValue<bool>("Migration:EnableWrites")) return Results.StatusCode(403);
+            try {
+                return await repository.GradeQuizAttemptAsync(id, attemptId, request, User(context), ct)
+                    ? Results.NoContent() : Results.NotFound();
+            } catch (ArgumentException error) { return Results.BadRequest(new { message = error.Message }); }
+        });
         lms.MapGet("/activities/{id:int}/forum/discussions", async (int id, HttpContext context,
             LmsInteractiveRepository repository, CancellationToken ct) => {
             var discussions = await repository.ForumDiscussionsAsync(id, User(context), ct);
             return discussions is null ? Results.NotFound() : Results.Ok(discussions);
         });
+        lms.MapGet("/activities/{id:int}/forum/history", async (int id, HttpContext context,
+            LmsInteractiveRepository repository, CancellationToken ct) => {
+            var history = await repository.MoodleForumHistoryAsync(id, User(context), ct);
+            return history is null ? Results.NotFound() : Results.Ok(history);
+        });
         lms.MapPost("/activities/{id:int}/forum/discussions", async (int id, HttpContext context,
-            ForumDiscussionRequest request, LmsInteractiveRepository repository, IConfiguration configuration,
-            CancellationToken ct) => {
+            LmsInteractiveRepository repository, IConfiguration configuration, CancellationToken ct) => {
             if (!configuration.GetValue<bool>("Migration:EnableWrites")) return Results.StatusCode(403);
             try {
-                var discussionId = await repository.CreateForumDiscussionAsync(id, request, User(context), ct);
+                var input = await ReadForumSubmissionAsync(context, includeTitle: true, ct);
+                var discussionId = await repository.CreateForumDiscussionAsync(id,
+                    new ForumDiscussionRequest(input.Title, input.Body), User(context), ct, input.Attachments);
                 return discussionId is null ? Results.NotFound() :
                     Results.Created($"/api/lms/activities/{id}/forum/discussions/{discussionId}", new { id = discussionId });
             } catch (ArgumentException error) { return Results.BadRequest(new { message = error.Message }); }
+            catch (InvalidDataException error) { return Results.BadRequest(new { message = error.Message }); }
         });
         lms.MapPost("/activities/{id:int}/forum/discussions/{discussionId:int}/posts", async (int id,
-            int discussionId, HttpContext context, ForumPostRequest request, LmsInteractiveRepository repository,
+            int discussionId, HttpContext context, LmsInteractiveRepository repository,
             IConfiguration configuration, CancellationToken ct) => {
             if (!configuration.GetValue<bool>("Migration:EnableWrites")) return Results.StatusCode(403);
             try {
-                var postId = await repository.AddForumPostAsync(id, discussionId, request, User(context), ct);
+                var input = await ReadForumSubmissionAsync(context, includeTitle: false, ct);
+                var postId = await repository.AddForumPostAsync(id, discussionId,
+                    new ForumPostRequest(input.Body, input.ParentPostId), User(context), ct, input.Attachments);
                 return postId is null ? Results.NotFound() : Results.Created(
                     $"/api/lms/activities/{id}/forum/discussions/{discussionId}/posts/{postId}", new { id = postId });
             } catch (ArgumentException error) { return Results.BadRequest(new { message = error.Message }); }
+            catch (InvalidDataException error) { return Results.BadRequest(new { message = error.Message }); }
         });
+        lms.MapGet("/activities/{id:int}/forum/posts/{postId:int}/attachments/{attachmentId:int}",
+            async (int id, int postId, int attachmentId, HttpContext context,
+                LmsInteractiveRepository repository, CancellationToken ct) => {
+                var file = await repository.ForumAttachmentAsync(id, postId, attachmentId, User(context), ct);
+                return file is null ? Results.NotFound() :
+                    Results.File(file.Content, "application/octet-stream", file.FileName);
+            });
+        lms.MapPatch("/activities/{id:int}/forum/discussions/{discussionId:int}/lock",
+            async (int id, int discussionId, HttpContext context, ForumDiscussionLockRequest request,
+                LmsInteractiveRepository repository, IConfiguration configuration, CancellationToken ct) => {
+                if (!configuration.GetValue<bool>("Migration:EnableWrites")) return Results.StatusCode(403);
+                return await repository.SetForumDiscussionLockAsync(id, discussionId, request.IsLocked, User(context), ct)
+                    ? Results.NoContent() : Results.NotFound();
+            });
+        lms.MapPatch("/activities/{id:int}/forum/posts/{postId:int}/moderation",
+            async (int id, int postId, HttpContext context, ForumPostModerationRequest request,
+                LmsInteractiveRepository repository, IConfiguration configuration, CancellationToken ct) => {
+                if (!configuration.GetValue<bool>("Migration:EnableWrites")) return Results.StatusCode(403);
+                try {
+                    return await repository.ModerateForumPostAsync(id, postId, request, User(context), ct)
+                        ? Results.NoContent() : Results.NotFound();
+                } catch (ArgumentException error) { return Results.BadRequest(new { message = error.Message }); }
+            });
         lms.MapGet("/activities/{id:int}/choice", async (int id, HttpContext context,
             LmsInteractiveRepository repository, CancellationToken ct) => {
             var poll = await repository.ChoicePollAsync(id, User(context), ct);
             return poll is null ? Results.NotFound() : Results.Ok(poll);
+        });
+        lms.MapPut("/activities/{id:int}/choice/settings", async (int id, HttpContext context,
+            ChoiceSettingsRequest request, LmsInteractiveRepository repository, IConfiguration configuration,
+            CancellationToken ct) => {
+            if (!configuration.GetValue<bool>("Migration:EnableWrites")) return Results.StatusCode(403);
+            try {
+                return await repository.SetChoiceSettingsAsync(id, request, User(context), ct)
+                    ? Results.NoContent() : Results.NotFound();
+            } catch (ArgumentException error) { return Results.BadRequest(new { message = error.Message }); }
         });
         lms.MapPut("/activities/{id:int}/choice/options", async (int id, HttpContext context,
             ChoiceOptionsRequest request, LmsInteractiveRepository repository, IConfiguration configuration,
@@ -372,7 +436,7 @@ public static class CoreLmsEndpoints {
             CancellationToken ct) => {
             if (!configuration.GetValue<bool>("Migration:EnableWrites")) return Results.StatusCode(403);
             try {
-            return await repository.VoteChoiceAsync(id, request.OptionId, User(context), ct)
+            return await repository.VoteChoiceAsync(id, request, User(context), ct)
                 ? Results.NoContent() : Results.NotFound();
             } catch (ArgumentException error) { return Results.BadRequest(new { message = error.Message }); }
         });
@@ -380,6 +444,18 @@ public static class CoreLmsEndpoints {
             LmsInteractiveRepository repository, CancellationToken ct) => {
             var entries = await repository.GlossaryEntriesAsync(id, User(context), ct);
             return entries is null ? Results.NotFound() : Results.Ok(entries);
+        });
+        lms.MapGet("/activities/{id:int}/glossary/settings", async (int id, HttpContext context,
+            LmsInteractiveRepository repository, CancellationToken ct) => {
+            var settings = await repository.GlossarySettingsAsync(id, User(context), ct);
+            return settings is null ? Results.NotFound() : Results.Ok(settings);
+        });
+        lms.MapPut("/activities/{id:int}/glossary/settings", async (int id, HttpContext context,
+            GlossarySettingsRequest request, LmsInteractiveRepository repository, IConfiguration configuration,
+            CancellationToken ct) => {
+            if (!configuration.GetValue<bool>("Migration:EnableWrites")) return Results.StatusCode(403);
+            return await repository.SetGlossarySettingsAsync(id, request, User(context), ct)
+                ? Results.NoContent() : Results.NotFound();
         });
         lms.MapPost("/activities/{id:int}/glossary/entries", async (int id, HttpContext context,
             GlossaryEntryRequest request, LmsInteractiveRepository repository, IConfiguration configuration,
@@ -391,6 +467,22 @@ public static class CoreLmsEndpoints {
                 $"/api/lms/activities/{id}/glossary/entries/{entryId}", new { id = entryId });
             } catch (ArgumentException error) { return Results.BadRequest(new { message = error.Message }); }
         });
+        lms.MapPatch("/activities/{id:int}/glossary/entries/{entryId:int}/approval",
+            async (int id, int entryId, HttpContext context, GlossaryApprovalRequest request,
+                LmsInteractiveRepository repository, IConfiguration configuration, CancellationToken ct) => {
+                if (!configuration.GetValue<bool>("Migration:EnableWrites")) return Results.StatusCode(403);
+                return await repository.ApproveGlossaryEntryAsync(id, entryId, request, User(context), ct)
+                    ? Results.NoContent() : Results.NotFound();
+            });
+        lms.MapPut("/activities/{id:int}/glossary/entries/{entryId:int}/rating",
+            async (int id, int entryId, HttpContext context, GlossaryRatingRequest request,
+                LmsInteractiveRepository repository, IConfiguration configuration, CancellationToken ct) => {
+                if (!configuration.GetValue<bool>("Migration:EnableWrites")) return Results.StatusCode(403);
+                try {
+                    return await repository.RateGlossaryEntryAsync(id, entryId, request, User(context), ct)
+                        ? Results.NoContent() : Results.NotFound();
+                } catch (ArgumentException error) { return Results.BadRequest(new { message = error.Message }); }
+            });
         lms.MapDelete("/activities/{id:int}/glossary/entries/{entryId:int}", async (int id, int entryId,
             HttpContext context, LmsInteractiveRepository repository, IConfiguration configuration, CancellationToken ct) => {
             if (!configuration.GetValue<bool>("Migration:EnableWrites")) return Results.StatusCode(403);
@@ -487,6 +579,47 @@ public static class CoreLmsEndpoints {
                 _ => Results.NotFound(),
             };
         }).RequireRateLimiting("auth");
+    }
+
+    private sealed record ForumSubmissionInput(string Title, string Body, int? ParentPostId,
+        IReadOnlyList<ForumAttachmentUpload> Attachments);
+
+    private static async Task<ForumSubmissionInput> ReadForumSubmissionAsync(HttpContext context, bool includeTitle,
+        CancellationToken ct) {
+        if (!context.Request.HasFormContentType) {
+            if (includeTitle) {
+                var request = await context.Request.ReadFromJsonAsync<ForumDiscussionRequest>(ct)
+                    ?? throw new ArgumentException("A forum title and post are required.");
+                return new ForumSubmissionInput(request.Title, request.Body, null, []);
+            }
+            var post = await context.Request.ReadFromJsonAsync<ForumPostRequest>(ct)
+                ?? throw new ArgumentException("A forum post is required.");
+            return new ForumSubmissionInput("", post.Body, post.ParentPostId, []);
+        }
+
+        var sizeLimit = context.Features.Get<IHttpMaxRequestBodySizeFeature>();
+        if (sizeLimit is { IsReadOnly: false }) sizeLimit.MaxRequestBodySize = 26 * 1024 * 1024;
+        var form = await context.Request.ReadFormAsync(ct);
+        var files = new List<ForumAttachmentUpload>();
+        long totalBytes = 0;
+        foreach (var file in form.Files.GetFiles("attachments")) {
+            if (files.Count >= 5 || file.Length is < 1 or > 10 * 1024 * 1024 ||
+                totalBytes + file.Length > 25 * 1024 * 1024)
+                throw new InvalidDataException("Forum posts allow up to five files, 10 MB each and 25 MB total.");
+            await using var buffer = new MemoryStream((int)file.Length);
+            await file.CopyToAsync(buffer, ct);
+            totalBytes += file.Length;
+            files.Add(new ForumAttachmentUpload(Path.GetFileName(file.FileName), file.ContentType,
+                buffer.ToArray()));
+        }
+        int? parentPostId = null;
+        var rawParentId = form["parentPostId"].ToString();
+        if (rawParentId.Length > 0) {
+            if (!int.TryParse(rawParentId, out var parsedParentId) || parsedParentId <= 0)
+                throw new ArgumentException("A forum reply needs a valid parent post ID.");
+            parentPostId = parsedParentId;
+        }
+        return new ForumSubmissionInput(form["title"].ToString(), form["body"].ToString(), parentPostId, files);
     }
 
     private static LmsUser User(HttpContext context) => (LmsUser)context.Items["lmsUser"]!;

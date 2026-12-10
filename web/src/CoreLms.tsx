@@ -22,6 +22,8 @@ type ImportResult = {
   enrolmentsCreated: number; unsupportedModules: string[]; accountsNeedingPasswordReset: {id: number; email: string}[]
   filesImported: number; filesSkipped: number; gradesImported: number; messagesImported: number
   groupsImported: number; completionsImported: number; historyRecordsSkipped: number; notificationsImported: number
+  quizAttemptsImported: number; forumDiscussionsImported: number
+  differences: {entity: string; missingFromExport: number}[]
 }
 
 async function request<T>(path: string, method: string, token: string, body?: unknown): Promise<T> {
@@ -378,9 +380,16 @@ export default function CoreLms({onShowAi}: {onShowAi: () => void}) {
             <p>Imported/refreshed {importResult.filesImported} files, {importResult.gradesImported} historical grades,
               {` ${importResult.messagesImported} messages, ${importResult.groupsImported} groups, and `}
               {importResult.completionsImported} completion records.
-              {` Also imported/refreshed ${importResult.notificationsImported} notifications.`}
+              {` Also imported/refreshed ${importResult.notificationsImported} notifications, `}
+              {importResult.quizAttemptsImported} quiz attempts, and {importResult.forumDiscussionsImported} forum discussions.
               {(importResult.filesSkipped > 0 || importResult.historyRecordsSkipped > 0) &&
                 ` Skipped ${importResult.filesSkipped} files over size limits or unavailable in Moodle storage and ${importResult.historyRecordsSkipped} history records whose users could not be migrated.`}</p>
+            {importResult.differences.length > 0 && <div>
+              <p>Records missing from this export were preserved. Review these differences:</p>
+              <ul>{importResult.differences.map(difference => <li key={difference.entity}>
+                {difference.entity}: {difference.missingFromExport} previously imported record(s) not present in this export
+              </li>)}</ul>
+            </div>}
             {importResult.unsupportedModules.length > 0 && <p>Skipped Moodle modules: {importResult.unsupportedModules.join(', ')}</p>}
             {importResult.accountsNeedingPasswordReset.length > 0 && <>
               <p>Imported accounts cannot sign in until an administrator sets a temporary password:</p>
