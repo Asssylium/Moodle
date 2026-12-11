@@ -1,4 +1,8 @@
+import {ActionButton, Panel} from './ui'
 import {useEffect, useState} from 'react'
+import {Alert, Avatar, Box, List, ListItem, Typography} from '@mui/material'
+import InsertDriveFileOutlinedIcon from '@mui/icons-material/InsertDriveFileOutlined'
+import DownloadOutlinedIcon from '@mui/icons-material/DownloadOutlined'
 
 type PrivateFile = {id: string; fileName: string; areaPath: string; fileSize: number; createdAt: string}
 
@@ -9,15 +13,19 @@ export default function PrivateFiles({token}: {token: string}) {
   useEffect(() => {
     let active = true
     fetch('/api/lms/private-files', {headers: {Authorization: `Bearer ${token}`}})
-      .then(async response => {
+      .then(async (response) => {
         if (!response.ok) throw new Error(`Unable to load private files (${response.status}).`)
         return response.json() as Promise<PrivateFile[]>
       })
-      .then(nextFiles => {if (active) setFiles(nextFiles)})
-      .catch(reason => {
+      .then((nextFiles) => {
+        if (active) setFiles(nextFiles)
+      })
+      .catch((reason) => {
         if (active) setError(reason instanceof Error ? reason.message : 'Unable to load private files.')
       })
-    return () => {active = false}
+    return () => {
+      active = false
+    }
   }, [token])
 
   async function download(file: PrivateFile) {
@@ -37,13 +45,41 @@ export default function PrivateFiles({token}: {token: string}) {
     }
   }
 
-  return <section className="panel">
-    <h2>My private files <span className="count">{files.length}</span></h2>
-    {error && <p className="notice" role="status">{error}</p>}
-    {files.length ? <ul>{files.map(file => <li key={file.id}>
-      <button type="button" className="link-button" onClick={() => void download(file)}>
-        {`${file.areaPath}${file.fileName}`} ({Math.ceil(file.fileSize / 1024)} KB)
-      </button>
-    </li>)}</ul> : <p>No imported private files.</p>}
-  </section>
+  return (
+    <Panel className="panel">
+      {error && <Alert severity="error">{error}</Alert>}
+      {files.length ? (
+        <List disablePadding>
+          {files.map((file, index) => (
+            <ListItem
+              key={file.id}
+              disableGutters
+              divider={index < files.length - 1}
+              sx={{gap: 1.5, py: 1.5, flexWrap: 'wrap'}}
+            >
+              <Avatar variant="rounded" sx={{bgcolor: 'primary.light', color: 'primary.dark'}}>
+                <InsertDriveFileOutlinedIcon fontSize="small" />
+              </Avatar>
+              <Box sx={{minWidth: 0, flex: '1 1 140px'}}>
+                <Typography fontWeight={700}>{file.fileName}</Typography>
+                <Typography variant="body2" color="text.secondary">
+                  {file.areaPath} · {Math.ceil(file.fileSize / 1024)} KB
+                </Typography>
+              </Box>
+              <ActionButton
+                type="button"
+                startIcon={<DownloadOutlinedIcon />}
+                aria-label={`Download ${file.fileName}`}
+                onClick={() => void download(file)}
+              >
+                Download
+              </ActionButton>
+            </ListItem>
+          ))}
+        </List>
+      ) : (
+        <Typography color="text.secondary">No imported private files.</Typography>
+      )}
+    </Panel>
+  )
 }

@@ -48,6 +48,12 @@ The key is entered into the UI and kept only in React state. The API allows crea
 
 Run `dotnet test tests/MoodleMigration.Api.Tests/MoodleMigration.Api.Tests.csproj` to check schema validation and secret redaction. Run `npm run build` and `npm run lint` from `web` to verify the frontend.
 
+### Try the workspace with sample data
+
+In a disposable development database, create the first administrator, then open **Administration → Import Moodle export** and upload [sample-moodle-export.json](db/sample-moodle-export.json). The example uses fictional accounts and includes three courses, activities, messages, notifications, downloadable files, and imported history. It exercises the same import and sign-in flows used by Moodle exports.
+
+From the import result, set a temporary password for `alex.morgan@forma.example.invalid` to review the student experience or `maya.chen@forma.example.invalid` to review course authoring. Sign out of the administrator account before signing in as either user. Re-importing the file updates the same records.
+
 The optional SQL Server integration test uses uniquely named tables in `tempdb` and drops them afterward. Run it with `MOODLE_SQLSERVER_TEST_CONNECTION` set to a connection string whose database is exactly `tempdb`; it refuses any other database. It verifies create, read, update, conflict detection and secret redaction without using Moodle tables.
 
 ### Migration order

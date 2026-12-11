@@ -1,0 +1,346 @@
+{
+  "sourceKey": "9d63fc45f9e3f36b954c69b27b7f368009c4b6d27a99138765f43158d48732e3",
+  "users": [
+    {
+      "id": 11,
+      "email": "maya.chen@forma.example.invalid",
+      "displayName": "Maya Chen"
+    },
+    {
+      "id": 12,
+      "email": "alex.morgan@forma.example.invalid",
+      "displayName": "Alex Morgan"
+    },
+    {
+      "id": 13,
+      "email": "jordan.lee@forma.example.invalid",
+      "displayName": "Jordan Lee"
+    }
+  ],
+  "courses": [
+    {
+      "id": 101,
+      "title": "Interaction Design",
+      "summary": "Turn user observations into clearer, more accessible digital products.",
+      "sections": [
+        {
+          "id": 201,
+          "number": 0,
+          "name": "Start here",
+          "summary": "Get oriented before the first studio session.",
+          "activities": [
+            {
+              "id": 301,
+              "type": "page",
+              "title": "Course guide",
+              "content": "Each studio includes one short reading, a hands-on exercise, and peer critique.",
+              "url": null
+            }
+          ]
+        },
+        {
+          "id": 202,
+          "number": 1,
+          "name": "Week 1 · Interface hierarchy",
+          "summary": "Use typography, spacing, and contrast to guide attention.",
+          "activities": [
+            {
+              "id": 302,
+              "type": "assignment",
+              "title": "Interface critique",
+              "content": "Choose a public web page. Describe three visual hierarchy choices and propose one accessible improvement.",
+              "url": null
+            },
+            {
+              "id": 303,
+              "type": "quiz",
+              "title": "Hierarchy knowledge check",
+              "content": "Review the relationship between visual emphasis and reading order.",
+              "url": null
+            },
+            {
+              "id": 304,
+              "type": "forum",
+              "title": "Studio discussion",
+              "content": "Share an example of a clear interface and explain why it works.",
+              "url": null
+            }
+          ]
+        },
+        {
+          "id": 203,
+          "number": 2,
+          "name": "Week 2 · Research synthesis",
+          "summary": "Turn observations into actionable design decisions.",
+          "activities": [
+            {
+              "id": 305,
+              "type": "choice",
+              "title": "Choose a studio focus",
+              "content": "Choose an area to focus on in the next studio.",
+              "url": null
+            },
+            {
+              "id": 306,
+              "type": "glossary",
+              "title": "Research glossary",
+              "content": "Collect shared definitions from the course readings.",
+              "url": null
+            }
+          ]
+        }
+      ],
+      "enrolments": [
+        {
+          "userId": 11,
+          "role": "teacher"
+        },
+        {
+          "userId": 12,
+          "role": "student"
+        },
+        {
+          "userId": 13,
+          "role": "student"
+        }
+      ]
+    },
+    {
+      "id": 102,
+      "title": "Data Literacy",
+      "summary": "Read charts, spot misleading comparisons, and explain findings with confidence.",
+      "sections": [
+        {
+          "id": 204,
+          "number": 1,
+          "name": "Week 1 · Reading charts",
+          "summary": "Identify the question, axis, and units before interpreting a chart.",
+          "activities": [
+            {
+              "id": 307,
+              "type": "page",
+              "title": "How to read a chart",
+              "content": "Start with the title, axes, and units. Compare only values shown on compatible scales.",
+              "url": null
+            },
+            {
+              "id": 308,
+              "type": "assignment",
+              "title": "Chart annotation",
+              "content": "Annotate a chart and write one sentence explaining its main finding.",
+              "url": null
+            }
+          ]
+        }
+      ],
+      "enrolments": [
+        {
+          "userId": 11,
+          "role": "teacher"
+        },
+        {
+          "userId": 12,
+          "role": "student"
+        }
+      ]
+    },
+    {
+      "id": 103,
+      "title": "Writing for the Web",
+      "summary": "Use plain language and clear structure to make online content easier to scan.",
+      "sections": [
+        {
+          "id": 205,
+          "number": 1,
+          "name": "Week 1 · Plain language",
+          "summary": "Rewrite headings and actions so readers can find what they need.",
+          "activities": [
+            {
+              "id": 309,
+              "type": "page",
+              "title": "Plain-language checklist",
+              "content": "Lead with the action, write descriptive headings, and use familiar terms.",
+              "url": null
+            },
+            {
+              "id": 310,
+              "type": "forum",
+              "title": "Rewrite and discuss",
+              "content": "Post a short before-and-after example for peer feedback.",
+              "url": null
+            }
+          ]
+        }
+      ],
+      "enrolments": [
+        {
+          "userId": 11,
+          "role": "teacher"
+        },
+        {
+          "userId": 12,
+          "role": "student"
+        }
+      ]
+    }
+  ],
+  "unsupportedModules": [],
+  "groups": [
+    {
+      "id": 501,
+      "courseId": 101,
+      "name": "Studio A",
+      "description": "Peer critique group",
+      "memberUserIds": [
+        12,
+        13
+      ]
+    }
+  ],
+  "completions": [
+    {
+      "courseId": 101,
+      "userId": 12,
+      "activityId": 301,
+      "state": 1,
+      "timeModified": 1796720400,
+      "timeCompleted": 1796720400
+    }
+  ],
+  "grades": [
+    {
+      "id": 601,
+      "courseId": 101,
+      "userId": 12,
+      "activityId": 302,
+      "itemType": "mod",
+      "itemModule": "assign",
+      "itemName": "Interface critique",
+      "rawGrade": 92,
+      "rawGradeMin": 0,
+      "rawGradeMax": 100,
+      "finalGrade": 92,
+      "feedback": "Clear examples. Add a note about keyboard focus in your next critique.",
+      "timeModified": 1796720400
+    }
+  ],
+  "messages": [
+    {
+      "id": 701,
+      "conversationId": 702,
+      "senderId": 11,
+      "participantIds": [
+        11,
+        12
+      ],
+      "subject": "Interface critique feedback",
+      "body": "Your feedback is ready. Bring one example to the next studio.",
+      "timeCreated": 1796720400
+    }
+  ],
+  "notifications": [
+    {
+      "id": 801,
+      "recipientId": 12,
+      "senderId": 11,
+      "subject": "Interface critique feedback is ready",
+      "body": "Open the imported grade history in Interaction Design to read your feedback.",
+      "component": "mod_assign",
+      "eventType": "feedback",
+      "contextUrlName": "Interaction Design",
+      "timeCreated": 1796720400,
+      "timeRead": null
+    },
+    {
+      "id": 802,
+      "recipientId": 12,
+      "senderId": 11,
+      "subject": "Week 2 materials are available",
+      "body": "Review the research synthesis section before the next studio.",
+      "component": "moodle",
+      "eventType": "course update",
+      "contextUrlName": "Interaction Design",
+      "timeCreated": 1796634000,
+      "timeRead": 1796720400
+    }
+  ],
+  "files": [
+    {
+      "id": 901,
+      "courseId": 101,
+      "activityId": null,
+      "userId": 11,
+      "component": "course",
+      "fileArea": "section",
+      "itemId": 201,
+      "filePath": "/",
+      "fileName": "studio-checklist.txt",
+      "contentType": "text/plain",
+      "contentBase64": "QnJpbmcgb25lIGV4YW1wbGUgZm9yIHBlZXIgY3JpdGlxdWUuCg==",
+      "timeCreated": 1796720400
+    },
+    {
+      "id": 902,
+      "courseId": null,
+      "activityId": null,
+      "userId": 12,
+      "component": "user",
+      "fileArea": "private",
+      "itemId": 0,
+      "filePath": "/",
+      "fileName": "studio-notes.txt",
+      "contentType": "text/plain",
+      "contentBase64": "UmV2aWV3IHRoZSBjb3Vyc2UgZ3VpZGUgYmVmb3JlIHN0dWRpby4K",
+      "timeCreated": 1796720400,
+      "isPrivate": true
+    }
+  ],
+  "quizAttempts": [
+    {
+      "id": 1001,
+      "courseId": 101,
+      "activityId": 303,
+      "userId": 12,
+      "attemptNumber": 1,
+      "state": "finished",
+      "startedAt": 1796719800,
+      "finishedAt": 1796720400,
+      "grade": 100,
+      "responses": [
+        {
+          "questionId": 1002,
+          "prompt": "What should guide the visual hierarchy?",
+          "answer": "The reader’s most important task.",
+          "maxPoints": 1,
+          "awardedPoints": 1
+        }
+      ]
+    }
+  ],
+  "forumDiscussions": [
+    {
+      "id": 1101,
+      "courseId": 101,
+      "activityId": 304,
+      "userId": 11,
+      "title": "Share a clear interface",
+      "createdAt": 1796720400,
+      "posts": [
+        {
+          "id": 1201,
+          "parentPostId": null,
+          "userId": 11,
+          "body": "Which visual cue helped you decide what to do first?",
+          "createdAt": 1796720400
+        },
+        {
+          "id": 1202,
+          "parentPostId": 1201,
+          "userId": 12,
+          "body": "A single prominent action made the next step clear.",
+          "createdAt": 1796720700
+        }
+      ]
+    }
+  ]
+}

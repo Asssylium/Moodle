@@ -1,3 +1,4 @@
+import {ActionButton, FieldInput, FieldTextarea, FieldSelect, Disclosure} from './ui'
 import {useCallback, useEffect, useMemo, useState, type FormEvent} from 'react'
 
 type Activity = {id: number; type: string; title: string; content: string; url: string | null}
@@ -137,21 +138,19 @@ export default function CourseTools({courseId, token, userId, canManage, activit
 
   return <section className="course-tools">
     {notice && <p className="notice" role="status">{notice}</p>}
-    <details>
-      <summary>Course files ({files.length})</summary>
+    <Disclosure label={<>Course files ({files.length})</>}>
       <ul>{files.map(file => <li key={file.id}>
-        <button type="button" className="link-button" onClick={() => void download(file)}>
+        <ActionButton type="button" className="link-button" onClick={() => void download(file)}>
           {`${file.areaPath}${file.fileName}`} ({Math.ceil(file.fileSize / 1024)} KB)
-        </button>
+        </ActionButton>
       </li>)}</ul>
       {canManage && <form className="inline-form" onSubmit={upload}>
         <label htmlFor={`course-file-${courseId}`}>Upload a file (10 MB maximum)</label>
-        <input id={`course-file-${courseId}`} type="file" required onChange={event => setSelectedFile(event.target.files?.[0] ?? null)} />
-        <button disabled={busy || !selectedFile}>Upload</button>
+        <FieldInput id={`course-file-${courseId}`} type="file" required onChange={event => setSelectedFile(event.target.files?.[0] ?? null)} />
+        <ActionButton disabled={busy || !selectedFile}>Upload</ActionButton>
       </form>}
-    </details>
-    <details>
-      <summary>Direct messages ({messages.length})</summary>
+    </Disclosure>
+    <Disclosure label={<>Direct messages ({messages.length})</>}>
       <ul className="message-list">{messages.map(message => <li key={message.id}>
         <strong>{message.senderName} to {message.recipientName}</strong> {message.body}
       </li>)}</ul>
@@ -161,57 +160,52 @@ export default function CourseTools({courseId, token, userId, canManage, activit
         setMessageBody(''); await refresh(); setNotice('Message sent.')
       })}}>
         <label htmlFor={`message-recipient-${courseId}`}>Send to</label>
-        <select id={`message-recipient-${courseId}`} value={recipientId} required onChange={event => setRecipientId(event.target.value)}>
+        <FieldSelect id={`message-recipient-${courseId}`} value={recipientId} required onChange={event => setRecipientId(event.target.value)}>
           <option value="">Choose participant</option>{participants.filter(person => person.id !== userId).map(person =>
             <option key={person.id} value={person.id}>{person.displayName}</option>)}
-        </select>
+        </FieldSelect>
         <label htmlFor={`message-body-${courseId}`}>Message</label>
-        <textarea id={`message-body-${courseId}`} value={messageBody} maxLength={4000} required
+        <FieldTextarea id={`message-body-${courseId}`} value={messageBody} maxLength={4000} required
           onChange={event => setMessageBody(event.target.value)} />
-        <button disabled={busy || !recipientId}>Send</button>
+        <ActionButton disabled={busy || !recipientId}>Send</ActionButton>
       </form>
-    </details>
-    <details>
-      <summary>Imported Moodle message history ({moodleMessages.length}; {unreadMoodleMessages} unread)</summary>
+    </Disclosure>
+    <Disclosure label={<>Imported Moodle message history ({moodleMessages.length}; {unreadMoodleMessages} unread)</>}>
       <ul className="message-list">{moodleMessages.map(message => <li key={`${message.conversationId}:${message.messageId}`}>
         <strong>{message.senderName}{message.subject ? ` · ${message.subject}` : ''}</strong>
         {' '}{message.body}
         <small>{message.senderId !== userId ? (message.readAt ? 'Read' : 'Unread') : 'Sent'}
           {' · '}{new Date(message.sentAt).toLocaleString()}</small>
-        {message.senderId !== userId && !message.readAt && <button type="button" disabled={busy}
+        {message.senderId !== userId && !message.readAt && <ActionButton type="button" disabled={busy}
           onClick={() => void perform(async () => {
             await request<void>(`/api/lms/moodle-history/messages/${message.sourceKey}/${message.messageId}/read`,
               token, 'PUT')
             await refresh()
             setNotice('Message marked as read.')
-          })}>Mark as read</button>}
+          })}>Mark as read</ActionButton>}
       </li>)}</ul>
-    </details>
-    <details>
-      <summary>Imported Moodle groups ({moodleHistory.groups.length})</summary>
+    </Disclosure>
+    <Disclosure label={<>Imported Moodle groups ({moodleHistory.groups.length})</>}>
       <ul>{moodleHistory.groups.map(group => <li key={group.groupId}>
         <strong>{group.name}</strong>{group.description && ` — ${group.description}`}
         {group.members.length > 0 && <span> · Members: {group.members.join(', ')}</span>}
       </li>)}</ul>
-    </details>
-    <details>
-      <summary>Imported Moodle completion history ({moodleHistory.completions.length})</summary>
+    </Disclosure>
+    <Disclosure label={<>Imported Moodle completion history ({moodleHistory.completions.length})</>}>
       <ul>{moodleHistory.completions.map((completion, index) => <li key={`${completion.userId}:${completion.activityId ?? 'course'}:${index}`}>
         {completion.userName}: {completion.activityTitle ?? 'Course completion'} — {
           ['Incomplete', 'Completed', 'Passed', 'Failed'][completion.state] ?? 'Unknown'}
         {completion.completedAt && ` (${new Date(completion.completedAt).toLocaleDateString()})`}
       </li>)}</ul>
-    </details>
-    <details>
-      <summary>Imported Moodle grade history ({moodleHistory.grades.length})</summary>
+    </Disclosure>
+    <Disclosure label={<>Imported Moodle grade history ({moodleHistory.grades.length})</>}>
       <ul>{moodleHistory.grades.map(grade => <li key={grade.gradeId}>
         <strong>{grade.userName}: {grade.itemName || grade.itemModule || grade.itemType}</strong>
         {' '}Final {grade.finalGrade ?? 'not graded'} (raw {grade.rawGrade ?? 'not graded'} / {grade.rawGradeMax})
         {grade.feedback && ` — ${grade.feedback}`}
       </li>)}</ul>
-    </details>
-    {assignments.map(activity => <details key={activity.id}>
-      <summary>{canManage ? 'Review' : 'Submit'}: {activity.title}</summary>
+    </Disclosure>
+    {assignments.map(activity => <Disclosure key={activity.id} label={<>{canManage ? 'Review' : 'Submit'}: {activity.title}</>}>
       {canManage ? (submissions[activity.id] ?? []).map(submission => {
         const key = `${activity.id}:${submission.userId}`
         const grade = grades.find(item => item.activityId === activity.id && item.userId === submission.userId)
@@ -224,14 +218,14 @@ export default function CourseTools({courseId, token, userId, canManage, activit
           <strong>{participants.find(person => person.id === submission.userId)?.displayName ?? `User ${submission.userId}`}</strong>
           <p>{submission.content}</p>
           <label htmlFor={`grade-${key}`}>Grade (0-100)</label>
-          <input id={`grade-${key}`} type="number" min={0} max={100} step="0.01"
+          <FieldInput id={`grade-${key}`} type="number" min={0} max={100} step="0.01"
             value={gradeValues[key] ?? String(grade?.grade ?? '')}
             onChange={event => setGradeValues(current => ({...current, [key]: event.target.value}))} required />
           <label htmlFor={`feedback-${key}`}>Feedback</label>
-          <textarea id={`feedback-${key}`} maxLength={2000}
+          <FieldTextarea id={`feedback-${key}`} maxLength={2000}
             value={feedbackValues[key] ?? grade?.feedback ?? ''}
             onChange={event => setFeedbackValues(current => ({...current, [key]: event.target.value}))} />
-          <button disabled={busy}>Save grade</button>
+          <ActionButton disabled={busy}>Save grade</ActionButton>
         </form>
       }) : <>
         <form className="inline-form" onSubmit={event => {event.preventDefault(); void perform(async () => {
@@ -240,15 +234,15 @@ export default function CourseTools({courseId, token, userId, canManage, activit
           await refresh(); setNotice('Submission saved.')
         })}}>
           <label htmlFor={`submission-${activity.id}`}>Your submission</label>
-          <textarea id={`submission-${activity.id}`} value={submissionText[activity.id] ?? ''}
+          <FieldTextarea id={`submission-${activity.id}`} value={submissionText[activity.id] ?? ''}
             maxLength={100000} required onChange={event => setSubmissionText(current =>
               ({...current, [activity.id]: event.target.value}))} />
-          <button disabled={busy}>Submit assignment</button>
+          <ActionButton disabled={busy}>Submit assignment</ActionButton>
         </form>
         {grades.filter(grade => grade.activityId === activity.id && grade.userId === userId).map(grade =>
           <p key={grade.activityId} className="grade-result">Grade: {grade.grade}/100. {grade.feedback}</p>)}
       </>}
-    </details>)}
+    </Disclosure>)}
   </section>
 }
 

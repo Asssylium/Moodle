@@ -1,3 +1,4 @@
+import {ActionButton, FieldInput, FieldSelect, Panel} from './ui'
 import {useEffect, useState, type FormEvent} from 'react'
 
 type Course = {id: number; title: string; summary: string}
@@ -67,29 +68,29 @@ export default function SelfEnrolment({token, isAdmin, courses, onEnrolled}: {
   }
 
   const choices = isAdmin ? courses : options
-  return <section className="panel self-enrolment">
+  return <Panel className="panel self-enrolment">
     <h2>{isAdmin ? 'Self-enrolment settings' : 'Join a course'}</h2>
     <p><small>{isAdmin ? 'Manual enrolment remains available. A course key lets students enrol themselves.' :
       'Ask your teacher for the course enrolment key.'}</small></p>
     {message && <p className="notice" role="status">{message}</p>}
     <form className="stack-form" onSubmit={submit}>
       <label htmlFor="self-course">Course</label>
-      <select id="self-course" value={courseId} required onChange={event => {
+      <FieldSelect id="self-course" value={courseId} required onChange={event => {
         setCourseId(event.target.value); setConfig(null); setEnabled(false); setKey(''); setMessage('')
       }}><option value="">Choose course</option>
         {choices.map(course => <option key={course.id} value={course.id}>{course.title}</option>)}
-      </select>
+      </FieldSelect>
       {isAdmin && courseId && config && <label className="check-label">
-        <input type="checkbox" checked={enabled} onChange={event => setEnabled(event.target.checked)} />
+        <FieldInput type="checkbox" checked={enabled} onChange={event => setEnabled(event.target.checked)} />
         Allow students to self-enrol
       </label>}
       {courseId && (!isAdmin || config) && <>
         <label htmlFor="self-key">{isAdmin ? config?.hasKey ? 'New key (leave blank to keep current)' : 'Enrolment key (12+ characters)' : 'Enrolment key'}</label>
-        <input id="self-key" type="password" value={key} autoComplete="off"
+        <FieldInput id="self-key" type="password" value={key} autoComplete="off"
           required={!isAdmin || enabled && !config?.hasKey} minLength={isAdmin ? 12 : undefined}
           onChange={event => setKey(event.target.value)} />
-        <button disabled={busy}>{isAdmin ? 'Save enrolment settings' : 'Join course'}</button>
+        <ActionButton disabled={busy}>{isAdmin ? 'Save enrolment settings' : 'Join course'}</ActionButton>
       </>}
     </form>
-  </section>
+  </Panel>
 }

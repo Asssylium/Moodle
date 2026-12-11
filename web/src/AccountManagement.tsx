@@ -1,3 +1,4 @@
+import {ActionButton, FieldInput, FieldSelect, Panel} from './ui'
 import {useState, type FormEvent} from 'react'
 
 type User = {id: number; email: string; displayName: string; role: string; isActive: boolean}
@@ -41,36 +42,36 @@ export default function AccountManagement({users, token, actorId, onChanged}: {
       {newPassword: password}).then(success => {if (success) setPassword('')})
   }
 
-  return <section className="panel account-management">
+  return <Panel className="panel account-management">
     <h2>Manage accounts</h2>
     <p><small>Role or status changes revoke that user’s existing sessions.</small></p>
     <label htmlFor="managed-user">User</label>
-    <select id="managed-user" value={selectedId ?? ''} onChange={event => {
+    <FieldSelect id="managed-user" value={selectedId ?? ''} onChange={event => {
       const user = users.find(item => item.id === Number(event.target.value))
       setSelectedId(user?.id ?? null); setName(user?.displayName ?? '')
       setRole(user?.role ?? 'student'); setActive(user?.isActive ?? true)
       setPassword(''); setMessage('')
     }}><option value="">Choose user</option>
       {users.map(user => <option key={user.id} value={user.id}>{user.displayName} ({user.email}){user.isActive ? '' : ' · disabled'}</option>)}
-    </select>
+    </FieldSelect>
     {message && <p className="notice" role="status">{message}</p>}
     {selected && <><form className="stack-form" onSubmit={save}>
       <label htmlFor="managed-name">Display name</label>
-      <input id="managed-name" value={name} required maxLength={200} onChange={event => setName(event.target.value)} />
+      <FieldInput id="managed-name" value={name} required maxLength={200} onChange={event => setName(event.target.value)} />
       <label htmlFor="managed-role">Site role</label>
-      <select id="managed-role" value={role} disabled={selectedId === actorId}
+      <FieldSelect id="managed-role" value={role} disabled={selectedId === actorId}
         onChange={event => setRole(event.target.value)}>
         <option value="student">Student</option><option value="teacher">Teacher</option><option value="admin">Administrator</option>
-      </select>
-      <label className="check-label"><input type="checkbox" checked={active} disabled={selectedId === actorId}
+      </FieldSelect>
+      <label className="check-label"><FieldInput type="checkbox" checked={active} disabled={selectedId === actorId}
         onChange={event => setActive(event.target.checked)} /> Active account</label>
-      <button disabled={busy}>Save account</button>
+      <ActionButton disabled={busy}>Save account</ActionButton>
     </form>
       {selectedId !== actorId ? <form className="stack-form" onSubmit={reset}>
         <label htmlFor="reset-password">New password (12+ characters)</label>
-        <input id="reset-password" type="password" value={password} minLength={12} required autoComplete="new-password"
+        <FieldInput id="reset-password" type="password" value={password} minLength={12} required autoComplete="new-password"
           onChange={event => setPassword(event.target.value)} />
-        <button disabled={busy}>Reset password and revoke sessions</button>
+        <ActionButton disabled={busy}>Reset password and revoke sessions</ActionButton>
       </form> : <p><small>Change your own password under My account.</small></p>}</>}
-  </section>
+  </Panel>
 }

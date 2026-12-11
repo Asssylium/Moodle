@@ -126,7 +126,7 @@ public sealed class CoreLmsRepository(IConfiguration configuration) {
         await using var db = Connect();
         await db.OpenAsync(ct);
         await using var read = new SqlCommand(
-            "SELECT id, email, display_name, role FROM dbo.lms_users WHERE id = @id", db);
+            "SELECT id, email, display_name, role, is_active FROM dbo.lms_users WHERE id = @id", db);
         Param(read, "@id", userId);
         LmsUser user;
         await using (var reader = await read.ExecuteReaderAsync(ct)) {

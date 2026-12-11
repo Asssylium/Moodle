@@ -1,3 +1,4 @@
+import {ActionButton, FieldInput} from './ui'
 import {useCallback, useEffect, useState, type FormEvent} from 'react'
 
 type CourseFile = {id: number; fileName: string; sizeBytes: number; isPublished: boolean; uploadedAt: string}
@@ -86,17 +87,17 @@ export default function CourseFiles({courseId, token, canAuthor}: {
     {files.length === 0 ? <p>No files yet.</p> : <ul className="file-list">{files.map(file => <li key={file.id}>
       <span><strong>{file.fileName}</strong> <small>({Math.ceil(file.sizeBytes / 1024)} KB)</small>
         {canAuthor && !file.isPublished && <span className="badge">Draft</span>}</span>
-      <div><button type="button" className="link-button" disabled={busy} onClick={() => download(file)}>Download</button>
-        {canAuthor && <button type="button" className="link-button" disabled={busy}
-          onClick={() => changePublication(file)}>{file.isPublished ? 'Hide' : 'Publish'}</button>}</div>
+      <div><ActionButton type="button" className="link-button" disabled={busy} onClick={() => download(file)}>Download</ActionButton>
+        {canAuthor && <ActionButton type="button" className="link-button" disabled={busy}
+          onClick={() => changePublication(file)}>{file.isPublished ? 'Hide' : 'Publish'}</ActionButton>}</div>
     </li>)}</ul>}
     {canAuthor && <form className="stack-form" onSubmit={upload}>
       <h4>Upload file</h4>
       <label htmlFor="course-file">File (maximum 10 MB)</label>
-      <input id="course-file" type="file" required onChange={event => setSelected(event.target.files?.[0] ?? null)} />
-      <label className="check-label"><input type="checkbox" checked={published}
+      <FieldInput id="course-file" type="file" required onChange={event => setSelected(event.target.files?.[0] ?? null)} />
+      <label className="check-label"><FieldInput type="checkbox" checked={published}
         onChange={event => setPublished(event.target.checked)} /> Publish to students</label>
-      <button disabled={busy || !selected}>Upload</button>
+      <ActionButton disabled={busy || !selected}>Upload</ActionButton>
     </form>}
   </section>
 }

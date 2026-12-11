@@ -1,3 +1,4 @@
+import {ActionButton, FieldInput, FieldTextarea, FieldSelect, Disclosure} from './ui'
 import {useCallback, useEffect, useEffectEvent, useMemo, useState, type FormEvent} from 'react'
 import type {Activity} from './CoreLms'
 
@@ -290,98 +291,97 @@ export default function QuizForumTools({activities, token, canManage}: {
       const latestAttempt = quizAttempts[quizAttempts.length - 1]
       const canStart = !latestAttempt || latestAttempt.submittedAt === null ||
         latestAttempt.attemptNumber < (currentSettings?.maxAttempts ?? 3)
-      return <details key={activity.id} className="interactive-activity">
-        <summary>Quiz: {activity.title} ({quizQuestions.length} questions)</summary>
+      return <Disclosure key={activity.id} className="interactive-activity" label={<>Quiz: {activity.title} ({quizQuestions.length} questions)</>}>
         {canManage && <div className="inline-form">
           <h4>Quiz settings</h4>
           <label htmlFor={`quiz-attempt-limit-${activity.id}`}>Maximum attempts (1-10)</label>
-          <input id={`quiz-attempt-limit-${activity.id}`} type="number" min={1} max={10}
+          <FieldInput id={`quiz-attempt-limit-${activity.id}`} type="number" min={1} max={10}
             value={draftSettings?.maxAttempts ?? 3} onChange={event =>
               setSettingsDraft(current => ({...current, [activity.id]: {
                 ...draftSettings, maxAttempts: Number(event.target.value),
               }}))} />
           <label htmlFor={`quiz-time-limit-${activity.id}`}>Time limit (seconds; blank for none)</label>
-          <input id={`quiz-time-limit-${activity.id}`} type="number" min={1} max={86400}
+          <FieldInput id={`quiz-time-limit-${activity.id}`} type="number" min={1} max={86400}
             value={draftSettings?.timeLimitSeconds ?? ''} onChange={event =>
               setSettingsDraft(current => ({...current, [activity.id]: {
                 ...draftSettings, timeLimitSeconds: event.target.value ? Number(event.target.value) : null,
               }}))} />
           <label htmlFor={`quiz-open-${activity.id}`}>Opens (your local time)</label>
-          <input id={`quiz-open-${activity.id}`} type="datetime-local"
+          <FieldInput id={`quiz-open-${activity.id}`} type="datetime-local"
             value={localDateTime(draftSettings?.openAt ?? null)} onChange={event =>
               setSettingsDraft(current => ({...current, [activity.id]: {
                 ...draftSettings, openAt: utcDateTime(event.target.value),
               }}))} />
           <label htmlFor={`quiz-close-${activity.id}`}>Closes (your local time)</label>
-          <input id={`quiz-close-${activity.id}`} type="datetime-local"
+          <FieldInput id={`quiz-close-${activity.id}`} type="datetime-local"
             value={localDateTime(draftSettings?.closeAt ?? null)} onChange={event =>
               setSettingsDraft(current => ({...current, [activity.id]: {
                 ...draftSettings, closeAt: utcDateTime(event.target.value),
               }}))} />
           <label htmlFor={`quiz-penalty-${activity.id}`}>Penalty per previous attempt (0-1)</label>
-          <input id={`quiz-penalty-${activity.id}`} type="number" min={0} max={1} step="0.01"
+          <FieldInput id={`quiz-penalty-${activity.id}`} type="number" min={0} max={1} step="0.01"
             value={draftSettings?.penaltyFraction ?? 0} onChange={event =>
               setSettingsDraft(current => ({...current, [activity.id]: {
                 ...draftSettings, penaltyFraction: Number(event.target.value),
               }}))} />
-          <label className="quiz-option"><input type="checkbox" checked={draftSettings?.shuffleQuestions ?? false}
+          <label className="quiz-option"><FieldInput type="checkbox" checked={draftSettings?.shuffleQuestions ?? false}
             onChange={event => setSettingsDraft(current => ({...current, [activity.id]: {
               ...draftSettings, shuffleQuestions: event.target.checked,
             }}))} /> Shuffle question order</label>
-          <label className="quiz-option"><input type="checkbox" checked={draftSettings?.shuffleAnswers ?? false}
+          <label className="quiz-option"><FieldInput type="checkbox" checked={draftSettings?.shuffleAnswers ?? false}
             onChange={event => setSettingsDraft(current => ({...current, [activity.id]: {
               ...draftSettings, shuffleAnswers: event.target.checked,
             }}))} /> Shuffle answer order</label>
-          <button type="button" disabled={busy} onClick={() => void perform(async () => {
+          <ActionButton type="button" disabled={busy} onClick={() => void perform(async () => {
             await request<void>(`/api/lms/activities/${activity.id}/quiz/settings`, token, 'PUT',
               draftSettings)
             await refresh()
             setNotice('Quiz settings saved.')
-          })}>Save settings</button>
+          })}>Save settings</ActionButton>
         </div>}
         {canManage && <form className="inline-form" onSubmit={event => createQuestion(event, activity.id)}>
           <h4>Add question</h4>
           <label htmlFor={`quiz-question-type-${activity.id}`}>Question type</label>
-          <select id={`quiz-question-type-${activity.id}`} value={questionTypes[activity.id] ?? 'single_choice'}
+          <FieldSelect id={`quiz-question-type-${activity.id}`} value={questionTypes[activity.id] ?? 'single_choice'}
             onChange={event => setQuestionTypes(current =>
               ({...current, [activity.id]: event.target.value as QuestionType}))}>
             <option value="single_choice">Single choice</option><option value="multiple_choice">Multiple choice</option>
             <option value="true_false">True or false</option><option value="short_answer">Short answer</option>
             <option value="essay">Essay (teacher graded)</option>
-          </select>
+          </FieldSelect>
           <label htmlFor={`quiz-prompt-${activity.id}`}>Question</label>
-          <textarea id={`quiz-prompt-${activity.id}`} maxLength={2000} required
+          <FieldTextarea id={`quiz-prompt-${activity.id}`} maxLength={2000} required
             value={prompts[activity.id] ?? ''} onChange={event =>
               setPrompts(current => ({...current, [activity.id]: event.target.value}))} />
           {(questionTypes[activity.id] ?? 'single_choice') === 'single_choice' ||
             (questionTypes[activity.id] ?? 'single_choice') === 'multiple_choice' ? <>
             <label htmlFor={`quiz-options-${activity.id}`}>Options (one per line)</label>
-            <textarea id={`quiz-options-${activity.id}`} maxLength={2000} required
+            <FieldTextarea id={`quiz-options-${activity.id}`} maxLength={2000} required
               value={optionsText[activity.id] ?? ''} onChange={event =>
                 setOptionsText(current => ({...current, [activity.id]: event.target.value}))} />
             <label htmlFor={`quiz-correct-${activity.id}`}>Correct option indexes (0-based; comma-separated)</label>
-            <input id={`quiz-correct-${activity.id}`} value={correctIndexesText[activity.id] ?? '0'} required
+            <FieldInput id={`quiz-correct-${activity.id}`} value={correctIndexesText[activity.id] ?? '0'} required
               onChange={event => setCorrectIndexesText(current =>
                 ({...current, [activity.id]: event.target.value}))} />
           </> : (questionTypes[activity.id] ?? 'single_choice') === 'true_false' ? <>
             <p>Options are True (0) and False (1).</p>
             <label htmlFor={`quiz-correct-${activity.id}`}>Correct option index</label>
-            <select id={`quiz-correct-${activity.id}`} value={correctIndexesText[activity.id] ?? '0'}
+            <FieldSelect id={`quiz-correct-${activity.id}`} value={correctIndexesText[activity.id] ?? '0'}
               onChange={event => setCorrectIndexesText(current =>
                 ({...current, [activity.id]: event.target.value}))}>
               <option value="0">True</option><option value="1">False</option>
-            </select>
+            </FieldSelect>
           </> : (questionTypes[activity.id] ?? 'single_choice') === 'short_answer' ? <>
             <label htmlFor={`quiz-answer-${activity.id}`}>Correct answer</label>
-            <input id={`quiz-answer-${activity.id}`} maxLength={1000} required
+            <FieldInput id={`quiz-answer-${activity.id}`} maxLength={1000} required
               value={correctAnswers[activity.id] ?? ''} onChange={event =>
                 setCorrectAnswers(current => ({...current, [activity.id]: event.target.value}))} />
           </> : <p>Essay responses are graded manually after submission.</p>}
           <label htmlFor={`quiz-points-${activity.id}`}>Points</label>
-          <input id={`quiz-points-${activity.id}`} type="number" min={0.01} max={100} step="0.01"
+          <FieldInput id={`quiz-points-${activity.id}`} type="number" min={0.01} max={100} step="0.01"
             value={points[activity.id] ?? '1'} onChange={event =>
               setPoints(current => ({...current, [activity.id]: event.target.value}))} />
-          <button disabled={busy}>Add question</button>
+          <ActionButton disabled={busy}>Add question</ActionButton>
         </form>}
         {quizQuestions.map((question, index) => <article className="interactive-item" key={question.id}>
           <strong>{index + 1}. {question.prompt}</strong> <span>({question.points} points)</span>
@@ -389,11 +389,11 @@ export default function QuizForumTools({activities, token, canManage}: {
             {question.type === 'short_answer' ? `Answer: ${question.correctAnswer}` :
               `Correct option(s): ${(question.correctOptionIndexes ?? []).map(option => option + 1).join(', ')}`}
           </p>}
-          {canManage && quizAttempts.length === 0 && <button type="button" disabled={busy}
+          {canManage && quizAttempts.length === 0 && <ActionButton type="button" disabled={busy}
             onClick={() => void perform(async () => {
               await request<void>(`/api/lms/activities/${activity.id}/quiz/questions/${question.id}`, token, 'DELETE')
               await refresh()
-            })}>Delete question</button>}
+            })}>Delete question</ActionButton>}
         </article>)}
         {!canManage && <div className="inline-form">
           <h4>Your attempts</h4>
@@ -411,28 +411,27 @@ export default function QuizForumTools({activities, token, canManage}: {
               <legend>{index + 1}. {question.prompt} ({question.points} points)</legend>
               {question.type === 'short_answer' || question.type === 'essay' ?
                 question.type === 'essay' ?
-                  <textarea aria-label={`Answer ${index + 1}`} maxLength={10000} required
+                  <FieldTextarea aria-label={`Answer ${index + 1}`} maxLength={10000} required
                     value={shortAnswers[question.id] ?? ''} onChange={event =>
                       setShortAnswers(current => ({...current, [question.id]: event.target.value}))} /> :
-                  <input aria-label={`Answer ${index + 1}`} maxLength={1000}
+                  <FieldInput aria-label={`Answer ${index + 1}`} maxLength={1000}
                 value={shortAnswers[question.id] ?? ''} onChange={event =>
                   setShortAnswers(current => ({...current, [question.id]: event.target.value}))} /> :
                 question.options.map((option, optionIndex) => <label className="quiz-option" key={optionIndex}>
-                  <input type={question.type === 'multiple_choice' ? 'checkbox' : 'radio'}
+                  <FieldInput type={question.type === 'multiple_choice' ? 'checkbox' : 'radio'}
                     name={`quiz-question-${question.id}`}
                     checked={(selectedOptions[question.id] ?? []).includes(optionIndex)}
                     onChange={() => toggleOption(question.id, optionIndex, question.type === 'multiple_choice')} />
                   {option}
                 </label>)}
             </fieldset>)}
-            <button disabled={busy}>Submit attempt</button>
+            <ActionButton disabled={busy}>Submit attempt</ActionButton>
           </form> : canStart && quizQuestions.length > 0 ?
-            <button type="button" disabled={busy} onClick={() => startAttempt(activity.id)}>
+            <ActionButton type="button" disabled={busy} onClick={() => startAttempt(activity.id)}>
               {latestAttempt ? 'Resume or start next attempt' : 'Start quiz'}
-            </button> : <p>No attempts remain.</p>}
+            </ActionButton> : <p>No attempts remain.</p>}
         </div>}
-        {(quizHistory[activity.id] ?? []).length > 0 && <details className="interactive-item">
-          <summary>Imported Moodle attempts ({quizHistory[activity.id].length})</summary>
+        {(quizHistory[activity.id] ?? []).length > 0 && <Disclosure className="interactive-item" label={<>Imported Moodle attempts ({quizHistory[activity.id].length})</>}>
           {(quizHistory[activity.id] ?? []).map(attempt => <article key={attempt.attemptId}>
             <p>{attempt.userName} · attempt {attempt.attemptNumber} · {attempt.state} · {
               attempt.grade === null ? 'score unavailable' : `${attempt.grade}%`}
@@ -444,7 +443,7 @@ export default function QuizForumTools({activities, token, canManage}: {
                   `${response.awardedPoints} / ${response.maxPoints} points`}
             </p>)}
           </article>)}
-        </details>}
+        </Disclosure>}
         {canManage && quizAttempts.length > 0 && <div className="inline-form">
           <h4>Attempt results</h4>
           {quizAttempts.map(attempt => {
@@ -453,26 +452,26 @@ export default function QuizForumTools({activities, token, canManage}: {
               <p>{attempt.userName} · attempt {attempt.attemptNumber}: {attempt.submittedAt ?
                 attempt.grade === null ? 'Awaiting essay grading' : `${attempt.grade}%` : 'In progress'}
                 {attempt.isTimedOut && ' · timed out'}</p>
-              {attempt.submittedAt && <button type="button" disabled={busy}
+              {attempt.submittedAt && <ActionButton type="button" disabled={busy}
                 onClick={() => review ? setReviews(current => {
                   const next = {...current}; delete next[attempt.id]; return next
                 }) : loadReview(activity.id, attempt.id)}>
                 {review ? 'Close review' : 'Review answers'}
-              </button>}
+              </ActionButton>}
               {review && <form className="stack-form" onSubmit={event => saveReview(event, activity.id, review)}>
                 {review.questions.map(question => <fieldset key={question.questionId}>
                   <legend>{question.prompt} · {question.maxPoints} points</legend>
                   <p>Response: {question.answer || '(no answer)'}</p>
                   {question.type === 'essay' ? <>
                     <label htmlFor={`essay-grade-${question.questionId}`}>Awarded points</label>
-                    <input id={`essay-grade-${question.questionId}`} type="number" min={0}
+                    <FieldInput id={`essay-grade-${question.questionId}`} type="number" min={0}
                       max={question.maxPoints} step="0.01" required
                       value={reviewPoints[attempt.id]?.[question.questionId] ?? ''}
                       onChange={event => setReviewPoints(current => ({...current, [attempt.id]: {
                         ...current[attempt.id], [question.questionId]: event.target.value,
                       }}))} />
                     <label htmlFor={`essay-feedback-${question.questionId}`}>Feedback</label>
-                    <textarea id={`essay-feedback-${question.questionId}`} maxLength={4000}
+                    <FieldTextarea id={`essay-feedback-${question.questionId}`} maxLength={4000}
                       value={reviewFeedback[attempt.id]?.[question.questionId] ?? ''}
                       onChange={event => setReviewFeedback(current => ({...current, [attempt.id]: {
                         ...current[attempt.id], [question.questionId]: event.target.value,
@@ -481,46 +480,45 @@ export default function QuizForumTools({activities, token, canManage}: {
                   {question.feedback && <p>Feedback: {question.feedback}</p>}
                 </fieldset>)}
                 {review.questions.some(question => question.type === 'essay') &&
-                  <button disabled={busy}>Save essay grades</button>}
+                  <ActionButton disabled={busy}>Save essay grades</ActionButton>}
               </form>}
             </article>
           })}
         </div>}
-      </details>
+      </Disclosure>
     })}
-    {forums.map(activity => <details key={activity.id} className="interactive-activity">
-      <summary>Forum: {activity.title} ({(discussions[activity.id] ?? []).length} discussions)</summary>
+    {forums.map(activity => <Disclosure key={activity.id} className="interactive-activity" label={<>Forum: {activity.title} ({(discussions[activity.id] ?? []).length} discussions)</>}>
       {(discussions[activity.id] ?? []).map(discussion => <article className="interactive-item" key={discussion.id}>
         <h4>{discussion.title}{discussion.isLocked && ' (locked)'}</h4>
         <p className="muted">Started by {discussion.author} · {new Date(discussion.createdAt).toLocaleString()}</p>
-        {canManage && <button type="button" disabled={busy} onClick={() => void perform(async () => {
+        {canManage && <ActionButton type="button" disabled={busy} onClick={() => void perform(async () => {
           await request<void>(`/api/lms/activities/${activity.id}/forum/discussions/${discussion.id}/lock`,
             token, 'PATCH', {isLocked: !discussion.isLocked})
           await refresh()
-        })}>{discussion.isLocked ? 'Unlock discussion' : 'Lock discussion'}</button>}
+        })}>{discussion.isLocked ? 'Unlock discussion' : 'Lock discussion'}</ActionButton>}
         {discussion.posts.map(post => <div className="forum-post" key={post.id}>
           <strong>{post.author}</strong> <span className="muted">{new Date(post.createdAt).toLocaleString()}</span>
           {post.isHidden && <p className="muted">Hidden by moderator{post.moderationReason ? `: ${post.moderationReason}` : '.'}</p>}
           <p>{post.body}</p>
-          {post.attachments.map(attachment => <button type="button" key={attachment.id} disabled={busy}
+          {post.attachments.map(attachment => <ActionButton type="button" key={attachment.id} disabled={busy}
             onClick={() => void perform(() => downloadAttachment(activity.id, post.id, attachment))}>
             Download {attachment.fileName} ({Math.ceil(attachment.fileSize / 1024)} KB)
-          </button>)}
+          </ActionButton>)}
           {canManage && <>
             <label htmlFor={`forum-moderation-${post.id}`}>Moderation reason</label>
-            <input id={`forum-moderation-${post.id}`} maxLength={1000}
+            <FieldInput id={`forum-moderation-${post.id}`} maxLength={1000}
               value={moderationReasons[post.id] ?? post.moderationReason ?? ''}
               onChange={event => setModerationReasons(current =>
                 ({...current, [post.id]: event.target.value}))} />
-            <button type="button" disabled={busy} onClick={() => void perform(async () => {
+            <ActionButton type="button" disabled={busy} onClick={() => void perform(async () => {
               await request<void>(`/api/lms/activities/${activity.id}/forum/posts/${post.id}/moderation`,
                 token, 'PATCH', {isHidden: !post.isHidden, reason: moderationReasons[post.id] ?? ''})
               await refresh()
-            })}>{post.isHidden ? 'Restore post' : 'Hide post'}</button>
+            })}>{post.isHidden ? 'Restore post' : 'Hide post'}</ActionButton>
           </>}
-          {(!discussion.isLocked || canManage) && <button type="button" disabled={busy}
+          {(!discussion.isLocked || canManage) && <ActionButton type="button" disabled={busy}
             onClick={() => setReplyTargets(current =>
-              ({...current, [activity.id]: {discussionId: discussion.id, postId: post.id}}))}>Reply</button>}
+              ({...current, [activity.id]: {discussionId: discussion.id, postId: post.id}}))}>Reply</ActionButton>}
         </div>)}
         {replyTargets[activity.id]?.discussionId === discussion.id && (!discussion.isLocked || canManage) &&
           <form className="inline-form"
@@ -541,19 +539,18 @@ export default function QuizForumTools({activities, token, canManage}: {
             await refresh()
           })}}>
           <label htmlFor={`forum-reply-${activity.id}-${discussion.id}`}>Reply</label>
-          <textarea id={`forum-reply-${activity.id}-${discussion.id}`} maxLength={10000} required
+          <FieldTextarea id={`forum-reply-${activity.id}-${discussion.id}`} maxLength={10000} required
             value={replies[activity.id] ?? ''} onChange={event =>
               setReplies(current => ({...current, [activity.id]: event.target.value}))} />
           <label htmlFor={`forum-reply-files-${activity.id}-${discussion.id}`}>Attachments (up to 5; 10 MB each)</label>
-          <input id={`forum-reply-files-${activity.id}-${discussion.id}`} type="file" multiple
+          <FieldInput id={`forum-reply-files-${activity.id}-${discussion.id}`} type="file" multiple
             onChange={event => setReplyFiles(current => ({
               ...current, [activity.id]: Array.from(event.target.files ?? []).slice(0, 5),
             }))} />
-          <button disabled={busy}>Post reply</button>
+          <ActionButton disabled={busy}>Post reply</ActionButton>
         </form>}
       </article>)}
-      {(forumHistory[activity.id] ?? []).length > 0 && <details className="interactive-item">
-        <summary>Imported Moodle discussion history ({forumHistory[activity.id].length})</summary>
+      {(forumHistory[activity.id] ?? []).length > 0 && <Disclosure className="interactive-item" label={<>Imported Moodle discussion history ({forumHistory[activity.id].length})</>}>
         {(forumHistory[activity.id] ?? []).map(discussion => <article key={discussion.discussionId}>
           <h4>{discussion.title}</h4>
           <p className="muted">Started by {discussion.author} · {new Date(discussion.createdAt).toLocaleString()}</p>
@@ -562,7 +559,7 @@ export default function QuizForumTools({activities, token, canManage}: {
             <p>{post.body}</p>
           </div>)}
         </article>)}
-      </details>}
+      </Disclosure>}
       <form className="inline-form" onSubmit={event => {event.preventDefault(); void perform(async () => {
         const form = new FormData()
         form.append('title', discussionTitles[activity.id] ?? '')
@@ -577,20 +574,20 @@ export default function QuizForumTools({activities, token, canManage}: {
       })}}>
         <h4>Start a discussion</h4>
         <label htmlFor={`forum-title-${activity.id}`}>Title</label>
-        <input id={`forum-title-${activity.id}`} maxLength={255} required
+        <FieldInput id={`forum-title-${activity.id}`} maxLength={255} required
           value={discussionTitles[activity.id] ?? ''} onChange={event =>
             setDiscussionTitles(current => ({...current, [activity.id]: event.target.value}))} />
         <label htmlFor={`forum-body-${activity.id}`}>Post</label>
-        <textarea id={`forum-body-${activity.id}`} maxLength={10000} required
+        <FieldTextarea id={`forum-body-${activity.id}`} maxLength={10000} required
           value={discussionBodies[activity.id] ?? ''} onChange={event =>
             setDiscussionBodies(current => ({...current, [activity.id]: event.target.value}))} />
         <label htmlFor={`forum-files-${activity.id}`}>Attachments (up to 5; 10 MB each)</label>
-        <input id={`forum-files-${activity.id}`} type="file" multiple
+        <FieldInput id={`forum-files-${activity.id}`} type="file" multiple
           onChange={event => setDiscussionFiles(current => ({
             ...current, [activity.id]: Array.from(event.target.files ?? []).slice(0, 5),
           }))} />
-        <button disabled={busy}>Post discussion</button>
+        <ActionButton disabled={busy}>Post discussion</ActionButton>
       </form>
-    </details>)}
+    </Disclosure>)}
   </section>
 }

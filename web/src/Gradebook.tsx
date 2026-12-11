@@ -1,3 +1,4 @@
+import {ActionButton} from './ui'
 import {useEffect, useState} from 'react'
 
 type Assignment = {id: number; title: string}
@@ -28,7 +29,7 @@ export default function Gradebook({courseId, token}: {courseId: number; token: s
   return <section className="gradebook">
     <h3>Gradebook</h3>
     <p><small>Assignment and quiz averages are separate and use graded/attempted work only. They are not a weighted course total.</small></p>
-    <button className="link-button" type="button" onClick={() => setRevision(value => value + 1)}>Refresh grades</button>
+    <ActionButton className="link-button" type="button" onClick={() => setRevision(value => value + 1)}>Refresh grades</ActionButton>
     {error && <p className="alert" role="alert">{error}</p>}
     {!data ? <p>Loading grades…</p> : data.students.length === 0 ? <p>No enrolled students yet.</p> :
       <div className="gradebook-scroll"><table>

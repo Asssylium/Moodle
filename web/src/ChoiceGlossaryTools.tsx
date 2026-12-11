@@ -1,3 +1,4 @@
+import {ActionButton, FieldInput, FieldTextarea, FieldSelect, Disclosure} from './ui'
 import {useCallback, useEffect, useEffectEvent, useMemo, useState} from 'react'
 import type {Activity} from './CoreLms'
 
@@ -121,8 +122,7 @@ export default function ChoiceGlossaryTools({activities, token, userId, canManag
       const now = clock
       const isNotOpen = settings.opensAt !== null && now < Date.parse(settings.opensAt)
       const isClosed = settings.closesAt !== null && now >= Date.parse(settings.closesAt)
-      return <details key={activity.id} className="interactive-activity">
-        <summary>Choice poll: {activity.title}</summary>
+      return <Disclosure key={activity.id} className="interactive-activity" label={<>Choice poll: {activity.title}</>}>
         {poll.opensAt && <p>Opens: {new Date(poll.opensAt).toLocaleString()}</p>}
         {poll.closesAt && <p>Closes: {new Date(poll.closesAt).toLocaleString()}</p>}
         {canManage && <form className="inline-form" onSubmit={event => {
@@ -135,10 +135,10 @@ export default function ChoiceGlossaryTools({activities, token, userId, canManag
           })
         }}>
           <label htmlFor={`choice-options-${activity.id}`}>Options (one per line)</label>
-          <textarea id={`choice-options-${activity.id}`} maxLength={5200}
+          <FieldTextarea id={`choice-options-${activity.id}`} maxLength={5200}
             value={optionText[activity.id] ?? ''} onChange={event =>
               setOptionText(current => ({...current, [activity.id]: event.target.value}))} />
-          <button disabled={busy || (poll.totalVotes ?? 0) > 0}>Save poll options</button>
+          <ActionButton disabled={busy || (poll.totalVotes ?? 0) > 0}>Save poll options</ActionButton>
           {(poll.totalVotes ?? 0) > 0 && <p>Options are locked after the first vote.</p>}
         </form>}
         {canManage && <form className="inline-form" onSubmit={event => {
@@ -151,28 +151,28 @@ export default function ChoiceGlossaryTools({activities, token, userId, canManag
           })
         }}>
           <label htmlFor={`choice-open-${activity.id}`}>Opens (your local time)</label>
-          <input id={`choice-open-${activity.id}`} type="datetime-local"
+          <FieldInput id={`choice-open-${activity.id}`} type="datetime-local"
             value={localDateTime(settings.opensAt)} onChange={event => setPollSettingsDraft(current => ({
               ...current, [activity.id]: {...settings, opensAt: utcDateTime(event.target.value)},
             }))} />
           <label htmlFor={`choice-close-${activity.id}`}>Closes (your local time)</label>
-          <input id={`choice-close-${activity.id}`} type="datetime-local"
+          <FieldInput id={`choice-close-${activity.id}`} type="datetime-local"
             value={localDateTime(settings.closesAt)} onChange={event => setPollSettingsDraft(current => ({
               ...current, [activity.id]: {...settings, closesAt: utcDateTime(event.target.value)},
             }))} />
-          <label className="quiz-option"><input type="checkbox" checked={settings.allowMultiple}
+          <label className="quiz-option"><FieldInput type="checkbox" checked={settings.allowMultiple}
             onChange={event => setPollSettingsDraft(current => ({
               ...current, [activity.id]: {...settings, allowMultiple: event.target.checked,
                 maximumSelections: event.target.checked ? Math.max(2, settings.maximumSelections) : 1},
             }))} /> Allow multiple selections</label>
           {settings.allowMultiple && <>
             <label htmlFor={`choice-max-${activity.id}`}>Maximum selections</label>
-            <input id={`choice-max-${activity.id}`} type="number" min={1} max={20}
+            <FieldInput id={`choice-max-${activity.id}`} type="number" min={1} max={20}
               value={settings.maximumSelections} onChange={event => setPollSettingsDraft(current => ({
                 ...current, [activity.id]: {...settings, maximumSelections: Number(event.target.value)},
               }))} />
           </>}
-          <button disabled={busy}>Save poll settings</button>
+          <ActionButton disabled={busy}>Save poll settings</ActionButton>
         </form>}
         {poll.options.length === 0 ? <p>The teacher has not configured poll options yet.</p> :
           <form className="inline-form" onSubmit={event => {
@@ -185,7 +185,7 @@ export default function ChoiceGlossaryTools({activities, token, userId, canManag
             })
           }}>
             {poll.options.map(option => <label className="quiz-option" key={option.id}>
-              <input type={poll.allowMultiple ? 'checkbox' : 'radio'} name={`choice-${activity.id}`}
+              <FieldInput type={poll.allowMultiple ? 'checkbox' : 'radio'} name={`choice-${activity.id}`}
                 checked={(selectedOptions[activity.id] ?? poll.selectedOptionIds ?? []).includes(option.id)}
                 onChange={event => setSelectedOptions(current => {
                   const selected = current[activity.id] ?? poll.selectedOptionIds ?? []
@@ -202,15 +202,14 @@ export default function ChoiceGlossaryTools({activities, token, userId, canManag
             {poll.resultsVisible && <p>{poll.totalVotes} total responses</p>}
             {isNotOpen && <p>This poll is not open yet.</p>}
             {isClosed && <p>This poll is closed.</p>}
-            <button disabled={busy || isNotOpen || isClosed ||
+            <ActionButton disabled={busy || isNotOpen || isClosed ||
               (selectedOptions[activity.id] ?? poll.selectedOptionIds ?? []).length === 0}>
               {(selectedOptions[activity.id] ?? poll.selectedOptionIds ?? []).length > 0 ? 'Update response' : 'Vote'}
-            </button>
+            </ActionButton>
           </form>}
-      </details>
+      </Disclosure>
     })}
-    {glossaries.map(activity => <details key={activity.id} className="interactive-activity">
-      <summary>Glossary: {activity.title} ({(entries[activity.id] ?? []).length} entries)</summary>
+    {glossaries.map(activity => <Disclosure key={activity.id} className="interactive-activity" label={<>Glossary: {activity.title} ({(entries[activity.id] ?? []).length} entries)</>}>
       {canManage && <form className="inline-form" onSubmit={event => {
         event.preventDefault()
         void perform(async () => {
@@ -221,13 +220,13 @@ export default function ChoiceGlossaryTools({activities, token, userId, canManag
         })
       }}>
         <label className="quiz-option">
-          <input type="checkbox" checked={glossarySettings[activity.id]?.requireApproval ?? false}
+          <FieldInput type="checkbox" checked={glossarySettings[activity.id]?.requireApproval ?? false}
             onChange={event => setGlossarySettings(current => ({
               ...current, [activity.id]: {requireApproval: event.target.checked},
             }))} />
           Require approval for new entries
         </label>
-        <button disabled={busy}>Save glossary settings</button>
+        <ActionButton disabled={busy}>Save glossary settings</ActionButton>
       </form>}
       {(entries[activity.id] ?? []).map(entry => <article className="interactive-item" key={entry.id}>
         <h4>{entry.concept}{!entry.isApproved && ' (pending approval)'}</h4>
@@ -236,12 +235,12 @@ export default function ChoiceGlossaryTools({activities, token, userId, canManag
         <p className="muted">Added by {entry.author} · {new Date(entry.createdAt).toLocaleString()}</p>
         {entry.averageRating !== null &&
           <p className="muted">Rated {entry.averageRating.toFixed(1)} / 5 ({entry.ratingCount} ratings)</p>}
-        {canManage && <button type="button" disabled={busy}
+        {canManage && <ActionButton type="button" disabled={busy}
           onClick={() => void perform(async () => {
             await request<void>(`/api/lms/activities/${activity.id}/glossary/entries/${entry.id}/approval`,
               token, 'PATCH', {isApproved: !entry.isApproved})
             await refresh()
-          })}>{entry.isApproved ? 'Unpublish entry' : 'Approve entry'}</button>}
+          })}>{entry.isApproved ? 'Unpublish entry' : 'Approve entry'}</ActionButton>}
         {entry.isApproved && entry.userId !== userId && <form className="inline-form" onSubmit={event => {
           event.preventDefault()
           const rating = Number(new FormData(event.currentTarget).get('rating'))
@@ -252,17 +251,17 @@ export default function ChoiceGlossaryTools({activities, token, userId, canManag
           })
         }}>
           <label htmlFor={`glossary-rating-${activity.id}-${entry.id}`}>Your rating</label>
-          <select id={`glossary-rating-${activity.id}-${entry.id}`} name="rating"
+          <FieldSelect id={`glossary-rating-${activity.id}-${entry.id}`} name="rating"
             defaultValue={entry.myRating ?? 5}>
             {[5, 4, 3, 2, 1].map(rating => <option key={rating} value={rating}>{rating} / 5</option>)}
-          </select>
-          <button disabled={busy}>Rate entry</button>
+          </FieldSelect>
+          <ActionButton disabled={busy}>Rate entry</ActionButton>
         </form>}
-        {(entry.userId === userId || canManage) && <button type="button" disabled={busy}
+        {(entry.userId === userId || canManage) && <ActionButton type="button" disabled={busy}
           onClick={() => void perform(async () => {
             await request<void>(`/api/lms/activities/${activity.id}/glossary/entries/${entry.id}`, token, 'DELETE')
             await refresh()
-          })}>Delete entry</button>}
+          })}>Delete entry</ActionButton>}
       </article>)}
       <form className="inline-form" onSubmit={event => {
         event.preventDefault()
@@ -280,19 +279,19 @@ export default function ChoiceGlossaryTools({activities, token, userId, canManag
       }}>
         <h4>Add an entry</h4>
         <label htmlFor={`glossary-concept-${activity.id}`}>Term</label>
-        <input id={`glossary-concept-${activity.id}`} maxLength={255} required
+        <FieldInput id={`glossary-concept-${activity.id}`} maxLength={255} required
           value={concepts[activity.id] ?? ''} onChange={event =>
             setConcepts(current => ({...current, [activity.id]: event.target.value}))} />
         <label htmlFor={`glossary-definition-${activity.id}`}>Definition</label>
-        <textarea id={`glossary-definition-${activity.id}`} maxLength={10000} required
+        <FieldTextarea id={`glossary-definition-${activity.id}`} maxLength={10000} required
           value={definitions[activity.id] ?? ''} onChange={event =>
             setDefinitions(current => ({...current, [activity.id]: event.target.value}))} />
         <label htmlFor={`glossary-aliases-${activity.id}`}>Aliases (one per line)</label>
-        <textarea id={`glossary-aliases-${activity.id}`} maxLength={5200}
+        <FieldTextarea id={`glossary-aliases-${activity.id}`} maxLength={5200}
           value={aliases[activity.id] ?? ''} onChange={event =>
             setAliases(current => ({...current, [activity.id]: event.target.value}))} />
-        <button disabled={busy}>Add entry</button>
+        <ActionButton disabled={busy}>Add entry</ActionButton>
       </form>
-    </details>)}
+    </Disclosure>)}
   </section>
 }

@@ -28,6 +28,7 @@ IF COL_LENGTH(N'dbo.lms_activities', N'choice_max_selections') IS NULL
 IF COL_LENGTH(N'dbo.lms_activities', N'glossary_requires_approval') IS NULL
     ALTER TABLE dbo.lms_activities ADD glossary_requires_approval BIT NOT NULL
         CONSTRAINT DF_lms_activities_glossary_requires_approval DEFAULT (0);
+GO
 
 IF NOT EXISTS (SELECT 1 FROM sys.check_constraints
     WHERE parent_object_id = OBJECT_ID(N'dbo.lms_activities') AND name = N'CK_lms_activities_quiz_settings')

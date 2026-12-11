@@ -866,13 +866,13 @@ public sealed class MoodleImportService(IConfiguration configuration) {
         }
         await using (var command = new SqlCommand("""
             SELECT COUNT(*) FROM (
-                SELECT file.source_file_id
-                FROM dbo.lms_files file
-                WHERE file.source_key = @source AND file.source_file_id IS NOT NULL
+                SELECT storedFile.source_file_id
+                FROM dbo.lms_files storedFile
+                WHERE storedFile.source_key = @source AND storedFile.source_file_id IS NOT NULL
                 UNION ALL
-                SELECT file.source_file_id
-                FROM dbo.lms_moodle_private_files file
-                WHERE file.source_key = @source
+                SELECT storedFile.source_file_id
+                FROM dbo.lms_moodle_private_files storedFile
+                WHERE storedFile.source_key = @source
             ) existing
             WHERE NOT EXISTS (SELECT 1 FROM OPENJSON(@ids) sourceId
                 WHERE TRY_CONVERT(BIGINT, sourceId.[value]) = existing.source_file_id)

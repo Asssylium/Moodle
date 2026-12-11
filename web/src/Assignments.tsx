@@ -1,3 +1,4 @@
+import {ActionButton, FieldInput, FieldTextarea, FieldSelect} from './ui'
 import {useCallback, useEffect, useState, type FormEvent} from 'react'
 
 type Assignment = {id: number; sectionId: number; title: string; instructions: string;
@@ -102,15 +103,15 @@ export default function Assignments({courseId, token, sections}: {
         {!list.canAuthor && <p>{item.myGrade === null ?
           item.mySubmission === null ? 'Not submitted' : 'Submitted · awaiting grade' :
           `Grade: ${item.myGrade}/100${item.myFeedback ? ` · ${item.myFeedback}` : ''}`}</p>}
-        <div><button type="button" className="link-button" onClick={() => {
+        <div><ActionButton type="button" className="link-button" onClick={() => {
           setSelected(item.id); setSubmissionBody(item.mySubmission ?? '')
-        }}>{list.canAuthor ? 'View submissions' : 'Write submission'}</button>
-          {list.canAuthor && <button type="button" className="link-button" onClick={() => {
+        }}>{list.canAuthor ? 'View submissions' : 'Write submission'}</ActionButton>
+          {list.canAuthor && <ActionButton type="button" className="link-button" onClick={() => {
             setEditId(item.id); setSectionId(String(item.sectionId)); setTitle(item.title)
             setInstructions(item.instructions)
             setDueAt(item.dueAt ? localDateTimeInput(item.dueAt) : '')
             setPublished(item.isPublished)
-          }}>Edit assignment</button>}
+          }}>Edit assignment</ActionButton>}
         </div>
       </article>)}
       {chosen && !list.canAuthor && <form className="stack-form" onSubmit={event => {
@@ -121,10 +122,10 @@ export default function Assignments({courseId, token, sections}: {
       }}>
         <h4>Your submission: {chosen.title}</h4>
         <label htmlFor="submission-body">Plain-text answer</label>
-        <textarea id="submission-body" value={submissionBody} maxLength={100000} required
+        <FieldTextarea id="submission-body" value={submissionBody} maxLength={100000} required
           disabled={chosen.myGrade !== null || (chosen.dueAt !== null && Date.parse(chosen.dueAt) < now)}
           onChange={event => setSubmissionBody(event.target.value)} />
-        <button disabled={busy || chosen.myGrade !== null || (chosen.dueAt !== null && Date.parse(chosen.dueAt) < now)}>Submit answer</button>
+        <ActionButton disabled={busy || chosen.myGrade !== null || (chosen.dueAt !== null && Date.parse(chosen.dueAt) < now)}>Submit answer</ActionButton>
       </form>}
       {list.canAuthor && chosen && <div className="submissions"><h4>Submissions: {chosen.title}</h4>
         {submissions.length === 0 && <p>No submissions yet.</p>}
@@ -138,34 +139,34 @@ export default function Assignments({courseId, token, sections}: {
           <strong>{item.studentName}</strong><small>Submitted {new Date(item.submittedAt).toLocaleString()}</small>
           <p className="page-body">{item.body}</p>
           <label htmlFor={`grade-${item.userId}`}>Grade (0–100)</label>
-          <input id={`grade-${item.userId}`} type="number" min="0" max="100" step="0.01" required
+          <FieldInput id={`grade-${item.userId}`} type="number" min="0" max="100" step="0.01" required
             value={grades[item.userId] ?? ''} onChange={event => setGrades(current => ({...current, [item.userId]: event.target.value}))} />
           <label htmlFor={`feedback-${item.userId}`}>Feedback</label>
-          <textarea id={`feedback-${item.userId}`} maxLength={4000} value={feedback[item.userId] ?? ''}
+          <FieldTextarea id={`feedback-${item.userId}`} maxLength={4000} value={feedback[item.userId] ?? ''}
             onChange={event => setFeedback(current => ({...current, [item.userId]: event.target.value}))} />
-          <button disabled={busy}>Save grade</button>
+          <ActionButton disabled={busy}>Save grade</ActionButton>
         </form>)}
       </div>}
       {list.canAuthor && <form className="stack-form assignment-editor" onSubmit={saveAssignment}>
         <h4>{editId === null ? 'Create assignment' : 'Edit assignment'}</h4>
         <label htmlFor="assignment-section">Section</label>
-        <select id="assignment-section" value={sectionId} required disabled={editId !== null}
+        <FieldSelect id="assignment-section" value={sectionId} required disabled={editId !== null}
           onChange={event => setSectionId(event.target.value)}>
           <option value="">Choose section</option>{sections.map(section => <option key={section.id} value={section.id}>{section.title}</option>)}
-        </select>
+        </FieldSelect>
         <label htmlFor="assignment-title">Title</label>
-        <input id="assignment-title" value={title} required maxLength={255} onChange={event => setTitle(event.target.value)} />
+        <FieldInput id="assignment-title" value={title} required maxLength={255} onChange={event => setTitle(event.target.value)} />
         <label htmlFor="assignment-instructions">Instructions</label>
-        <textarea id="assignment-instructions" value={instructions} maxLength={100000}
+        <FieldTextarea id="assignment-instructions" value={instructions} maxLength={100000}
           onChange={event => setInstructions(event.target.value)} />
         <label htmlFor="assignment-due">Due date (optional)</label>
-        <input id="assignment-due" type="datetime-local" value={dueAt} onChange={event => setDueAt(event.target.value)} />
-        <label className="check-label"><input type="checkbox" checked={published}
+        <FieldInput id="assignment-due" type="datetime-local" value={dueAt} onChange={event => setDueAt(event.target.value)} />
+        <label className="check-label"><FieldInput type="checkbox" checked={published}
           onChange={event => setPublished(event.target.checked)} /> Publish to students</label>
-        <button disabled={busy}>Save assignment</button>
-        {editId !== null && <button type="button" className="link-button" onClick={() => {
+        <ActionButton disabled={busy}>Save assignment</ActionButton>
+        {editId !== null && <ActionButton type="button" className="link-button" onClick={() => {
           setEditId(null); setSectionId(''); setTitle(''); setInstructions(''); setDueAt(''); setPublished(false)
-        }}>Cancel editing</button>}
+        }}>Cancel editing</ActionButton>}
       </form>}
     </>}
   </section>

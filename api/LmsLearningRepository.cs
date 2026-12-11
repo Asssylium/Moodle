@@ -65,17 +65,18 @@ public sealed class LmsLearningRepository(IConfiguration configuration) {
                                     SELECT 1 FROM dbo.lms_moodle_grouping_groups gg
                                     WHERE gg.source_key = a.grouping_source_key
                                         AND gg.source_grouping_id = a.grouping_source_id
-                                        AND gg.source_group_id = g.source_group_id)))))))
+                                        AND gg.source_group_id = g.source_group_id))))))))
             ORDER BY f.created_at, f.id
             """, db);
         Param(command, "@course", courseId);
         Param(command, "@admin", user.Role == "admin");
         Param(command, "@user", user.Id);
-        await using var reader = await command.ExecuteReaderAsync(ct);
         var files = new List<(LmsFileSummary File, int? ActivityId, string? ActivityType)>();
-        while (await reader.ReadAsync(ct)) files.Add((new LmsFileSummary(
-            reader.GetGuid(0), reader.GetString(1), reader.GetString(2), reader.GetInt64(3), reader.GetDateTime(4)),
-            reader.IsDBNull(5) ? null : reader.GetInt32(5), reader.IsDBNull(6) ? null : reader.GetString(6)));
+        await using (var reader = await command.ExecuteReaderAsync(ct)) {
+            while (await reader.ReadAsync(ct)) files.Add((new LmsFileSummary(
+                reader.GetGuid(0), reader.GetString(1), reader.GetString(2), reader.GetInt64(3), reader.GetDateTime(4)),
+                reader.IsDBNull(5) ? null : reader.GetInt32(5), reader.IsDBNull(6) ? null : reader.GetString(6)));
+        }
         var visibleFiles = new List<LmsFileSummary>();
         var activityAccess = new Dictionary<int, bool>();
         foreach (var file in files) {
@@ -164,7 +165,7 @@ public sealed class LmsLearningRepository(IConfiguration configuration) {
                                     SELECT 1 FROM dbo.lms_moodle_grouping_groups gg
                                     WHERE gg.source_key = a.grouping_source_key
                                         AND gg.source_grouping_id = a.grouping_source_id
-                                        AND gg.source_group_id = g.source_group_id)))))))
+                                        AND gg.source_group_id = g.source_group_id))))))))
             """, db);
         Param(command, "@id", id);
         Param(command, "@admin", user.Role == "admin");

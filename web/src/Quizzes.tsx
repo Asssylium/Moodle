@@ -1,3 +1,4 @@
+import {ActionButton, FieldInput, FieldTextarea, FieldSelect} from './ui'
 import {useCallback, useEffect, useState, type FormEvent} from 'react'
 
 type QuizSummary = {id: number; sectionId: number; title: string; isPublished: boolean;
@@ -107,11 +108,11 @@ export default function Quizzes({courseId, token, canAuthor, sections}: {
     {quizzes.length === 0 ? <p>No quizzes yet.</p> : <ul className="quiz-list">{quizzes.map(quiz => <li key={quiz.id}>
       <strong>{quiz.title}</strong> {canAuthor && !quiz.isPublished && <span className="badge">Draft</span>}
       {quiz.score !== null && <span> Score: {quiz.score}/{quiz.maxScore}</span>}
-      <div><button type="button" className="link-button" onClick={() => {
+      <div><ActionButton type="button" className="link-button" onClick={() => {
         setDetail(null); setSelectedId(quiz.id); setAnswers({})
-      }}>Open quiz</button>
-        {canAuthor && <button type="button" className="link-button" disabled={busy}
-          onClick={() => publish(quiz)}>{quiz.isPublished ? 'Hide' : 'Publish'}</button>}</div>
+      }}>Open quiz</ActionButton>
+        {canAuthor && <ActionButton type="button" className="link-button" disabled={busy}
+          onClick={() => publish(quiz)}>{quiz.isPublished ? 'Hide' : 'Publish'}</ActionButton>}</div>
     </li>)}</ul>}
     {detail && <div className="quiz-detail">
       <h4>{detail.title}</h4>
@@ -120,44 +121,44 @@ export default function Quizzes({courseId, token, canAuthor, sections}: {
       <form onSubmit={submit}>{detail.questions.map((question, index) => <fieldset key={question.id}>
         <legend>{index + 1}. {question.prompt} ({question.points} points)</legend>
         {question.options.map(option => <label className="quiz-choice" key={option.id}>
-          <input type="radio" name={`question-${question.id}`} value={option.id}
+          <FieldInput type="radio" name={`question-${question.id}`} value={option.id}
             checked={answers[question.id] === option.id}
             disabled={detail.canAuthor || detail.score !== null}
             onChange={() => setAnswers(current => ({...current, [question.id]: option.id}))} />
           {option.label} {detail.canAuthor && option.isCorrect && <strong>(correct)</strong>}
         </label>)}</fieldset>)}
         {!detail.canAuthor && detail.score === null && detail.questions.length > 0 &&
-          <button className="primary-button" disabled={busy}>Submit quiz</button>}
+          <ActionButton className="primary-button" disabled={busy}>Submit quiz</ActionButton>}
       </form>
       {detail.canAuthor && <form className="stack-form quiz-editor" onSubmit={addQuestion}>
         <h4>Add question</h4>
         <label htmlFor="quiz-prompt">Prompt</label>
-        <textarea id="quiz-prompt" value={prompt} required maxLength={2000}
+        <FieldTextarea id="quiz-prompt" value={prompt} required maxLength={2000}
           onChange={event => setPrompt(event.target.value)} />
         <label htmlFor="quiz-points">Points</label>
-        <input id="quiz-points" type="number" min="0.01" max="1000" step="0.01" value={points} required
+        <FieldInput id="quiz-points" type="number" min="0.01" max="1000" step="0.01" value={points} required
           onChange={event => setPoints(event.target.value)} />
         {choices.map((choice, index) => <div key={index}>
           <label htmlFor={`quiz-choice-${index}`}>Choice {index + 1}</label>
-          <input id={`quiz-choice-${index}`} value={choice} required maxLength={1000}
+          <FieldInput id={`quiz-choice-${index}`} value={choice} required maxLength={1000}
             onChange={event => setChoices(current => current.map((value, i) => i === index ? event.target.value : value))} />
         </div>)}
         <label htmlFor="quiz-correct">Correct choice</label>
-        <select id="quiz-correct" value={correctIndex} onChange={event => setCorrectIndex(event.target.value)}>
+        <FieldSelect id="quiz-correct" value={correctIndex} onChange={event => setCorrectIndex(event.target.value)}>
           {[0, 1, 2, 3].map(index => <option key={index} value={index}>Choice {index + 1}</option>)}
-        </select><button disabled={busy}>Add question</button>
+        </FieldSelect><ActionButton disabled={busy}>Add question</ActionButton>
         <small>Questions cannot be added after a student has attempted the quiz.</small>
       </form>}
     </div>}
     {canAuthor && <form className="stack-form quiz-editor" onSubmit={createQuiz}>
       <h4>Create quiz</h4>
       <label htmlFor="quiz-section">Section</label>
-      <select id="quiz-section" value={sectionId} required onChange={event => setSectionId(event.target.value)}>
+      <FieldSelect id="quiz-section" value={sectionId} required onChange={event => setSectionId(event.target.value)}>
         <option value="">Choose section</option>{sections.map(section => <option key={section.id} value={section.id}>{section.title}</option>)}
-      </select>
+      </FieldSelect>
       <label htmlFor="quiz-title">Title</label>
-      <input id="quiz-title" value={title} required maxLength={255} onChange={event => setTitle(event.target.value)} />
-      <button disabled={busy}>Create quiz</button>
+      <FieldInput id="quiz-title" value={title} required maxLength={255} onChange={event => setTitle(event.target.value)} />
+      <ActionButton disabled={busy}>Create quiz</ActionButton>
     </form>}
   </section>
 }

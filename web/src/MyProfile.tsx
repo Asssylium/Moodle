@@ -1,3 +1,4 @@
+import {ActionButton, FieldInput, Panel} from './ui'
 import {useState, type FormEvent} from 'react'
 
 export default function MyProfile({token, displayName, onNameChanged, onPasswordChanged}: {
@@ -43,23 +44,23 @@ export default function MyProfile({token, displayName, onNameChanged, onPassword
     })
   }
 
-  return <section className="panel my-profile">
+  return <Panel className="panel my-profile">
     <h2>My account</h2>
     {message && <p className="notice" role="status">{message}</p>}
     <form className="stack-form" onSubmit={changeName}>
       <label htmlFor="profile-name">Display name</label>
-      <input id="profile-name" value={name} required maxLength={200} onChange={event => setName(event.target.value)} />
-      <button disabled={busy}>Save profile</button>
+      <FieldInput id="profile-name" value={name} required maxLength={200} onChange={event => setName(event.target.value)} />
+      <ActionButton disabled={busy}>Save profile</ActionButton>
     </form>
     <form className="stack-form" onSubmit={changePassword}>
       <h3>Change password</h3>
       <label htmlFor="profile-current-password">Current password</label>
-      <input id="profile-current-password" type="password" autoComplete="current-password" value={currentPassword}
+      <FieldInput id="profile-current-password" type="password" autoComplete="current-password" value={currentPassword}
         required onChange={event => setCurrentPassword(event.target.value)} />
       <label htmlFor="profile-new-password">New password (12+ characters)</label>
-      <input id="profile-new-password" type="password" autoComplete="new-password" value={newPassword}
+      <FieldInput id="profile-new-password" type="password" autoComplete="new-password" value={newPassword}
         required minLength={12} onChange={event => setNewPassword(event.target.value)} />
-      <button disabled={busy}>Change password and sign out</button>
+      <ActionButton disabled={busy}>Change password and sign out</ActionButton>
     </form>
-  </section>
+  </Panel>
 }
