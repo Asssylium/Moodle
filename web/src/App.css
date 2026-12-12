@@ -108,6 +108,27 @@
 }
 
 .access-row > .MuiInputBase-root { flex: 1; min-width: 0; }
+.ai-shell { width: min(1360px, calc(100% - 2rem)); }
+.ai-sample-panel { width: 100%; }
+.ai-sample-panel > p { color: #61778d; }
+.ai-sample-provider { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 15px 0; border-top: 1px solid #d6e4f2; }
+.ai-sample-provider small { display: block; margin-top: 3px; }
+.ai-preview-metrics { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin: 20px 0; }
+.ai-preview-metrics > div { display: grid; gap: 6px; padding: 16px; border: 1px solid #d6e4f2; border-radius: 10px; background: #f6faff; }
+.ai-preview-metrics span, .ai-preview-metrics small { color: #61778d; font-size: 12px; }
+.ai-preview-metrics strong { color: #1c5793; font-size: 30px; }
+.ai-preview-grid { display: grid; grid-template-columns: minmax(0, 2fr) minmax(230px, 1fr); gap: 12px; }
+.ai-preview-grid > section, .ai-preview-grid > aside, .ai-preview-steps { padding: 18px; border: 1px solid #d6e4f2; border-radius: 10px; }
+.ai-preview-grid h3, .ai-preview-steps h3 { margin: 0 0 12px; font-size: 17px; }
+.ai-preview-grid aside p { color: #61778d; font-size: 13px; line-height: 1.5; }
+.ai-preview-grid aside p:last-child { margin-bottom: 0; }
+.ai-preview-steps { margin-top: 12px; }
+.ai-preview-steps > div { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+.ai-preview-steps > div > span { display: grid; align-content: start; gap: 7px; padding: 13px; border-radius: 8px; background: #f6faff; }
+.ai-preview-steps b { color: #286cae; font-size: 12px; }
+.ai-preview-steps strong { font-size: 13px; }
+.ai-preview-steps small { color: #61778d; font-size: 12px; line-height: 1.45; }
+@media (max-width: 760px) { .ai-preview-grid { grid-template-columns: 1fr; } .ai-preview-metrics, .ai-preview-steps > div { grid-template-columns: 1fr; } }
 .stack-form > .MuiButton-root, .inline-form > .MuiButton-root { align-self: flex-start; }
 .edit-form > .MuiButton-root { margin-top: 1rem; }
 .course-list > li { border: 0; padding: 0; }
@@ -124,7 +145,7 @@
 .workspace .course-list > li > .MuiAccordion-root > .MuiAccordion-heading .MuiAccordionSummary-root {
   padding: .375rem 1.125rem;
 }
-.course-section { border: 1px solid #dce4da; border-left-color: #74917e; background: #f8faf6; }
+.course-section { border: 1px solid #d6e4f2; border-left-color: #7bb3e8; background: #f3f8ff; }
 .panel h2 { color: inherit; }
 .auth-panel { margin-top: clamp(1rem, 6vw, 4.5rem); }
 .auth-panel .stack-form { gap: .65rem; margin-bottom: 1rem; }

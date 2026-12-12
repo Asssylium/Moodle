@@ -46,9 +46,11 @@ Imported course files are downloadable through the course file panel. Imported p
 
 The key is entered into the UI and kept only in React state. The API allows create/update only for built-in provider types known to this migration, checks plugin installation on create when using an existing Moodle database, validates required fields and rate limits, and rejects stale edits. It never changes the provider's enabled state or existing action settings. For a deployed system, replace this temporary key with a migrated identity and capability system before enabling writes. Do not expose the dev server or API publicly.
 
-Run `dotnet test tests/MoodleMigration.Api.Tests/MoodleMigration.Api.Tests.csproj` to check schema validation and secret redaction. Run `npm run build` and `npm run lint` from `web` to verify the frontend.
+Run `dotnet test tests/MoodleMigration.Api.Tests/MoodleMigration.Api.Tests.csproj` to check schema validation and secret redaction. Run `npm test`, `npm run build`, and `npm run lint` from `web` to verify the frontend.
 
 ### Try the workspace with sample data
+
+The frontend opens a **read-only sample workspace** by default, using a small fictional fixture derived from [sample-moodle-export.json](db/sample-moodle-export.json). You can browse courses, activities, completion, grades, messages, notifications, files, and a profile without configuring SQL Server or signing in. Use **Preview as** to switch between student, teacher, and administrator views; the teacher and administrator previews show course management, users, import, and AI-provider examples. Poll options, glossary entries, and provider records are illustrative because the export has no such detail rows. The separate **AI providers** tab also shows an illustrative list before a real administrator key is supplied. The banner's **Sign in to your account** action returns to the real login form; the login form also has **Explore the sample workspace**. Preview data does not create an LMS session or make API requests, and it cannot submit or change data.
 
 In a disposable development database, create the first administrator, then open **Administration → Import Moodle export** and upload [sample-moodle-export.json](db/sample-moodle-export.json). The example uses fictional accounts and includes three courses, activities, messages, notifications, downloadable files, and imported history. It exercises the same import and sign-in flows used by Moodle exports.
 

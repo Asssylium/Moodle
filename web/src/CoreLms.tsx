@@ -14,6 +14,7 @@ import ImportedNotifications from './ImportedNotifications'
 import AccountManagement from './AccountManagement'
 import MyProfile from './MyProfile'
 import SelfEnrolment from './SelfEnrolment'
+import DemoWorkspace from './DemoWorkspace'
 
 type User = {id: number; email: string; displayName: string; role: string; isActive: boolean}
 type Course = {id: number; title: string; summary: string; enrolmentRole: string | null}
@@ -70,6 +71,7 @@ export default function CoreLms() {
   const wide = useMediaQuery(theme.breakpoints.up('md'))
   const [view, setView] = useState('courses')
   const [session, setSession] = useState<Session | null>(null)
+  const [showPreview, setShowPreview] = useState(true)
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [name, setName] = useState('')
@@ -212,6 +214,10 @@ export default function CoreLms() {
   ]
   const currentView = views.some((item) => item.id === view) ? view : 'courses'
 
+  if (!session && showPreview) {
+    return <DemoWorkspace onSignIn={() => setShowPreview(false)} />
+  }
+
   return (
     <main className={session ? 'shell core-lms workspace' : 'shell core-lms'}>
       {session && (
@@ -340,6 +346,11 @@ export default function CoreLms() {
           >
             {showBootstrap ? 'Back to sign in' : 'New database? Create first administrator'}
           </ActionButton>
+          {!showBootstrap && (
+            <ActionButton className="link-button" type="button" onClick={() => setShowPreview(true)}>
+              Explore the sample workspace
+            </ActionButton>
+          )}
         </Panel>
       ) : (
         <>

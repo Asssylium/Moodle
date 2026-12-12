@@ -2,6 +2,7 @@ import {ActionButton, FieldInput, FieldSelect, Panel} from './ui'
 import {useEffect, useState, type FormEvent} from 'react'
 import './App.css'
 import CoreLms from './CoreLms'
+import {demoProviders} from './demoData'
 import {
   Alert,
   AppBar,
@@ -38,11 +39,11 @@ async function load<T>(path: string, key: string, signal: AbortSignal): Promise<
 
 const theme = createTheme({
   palette: {
-    primary: {main: '#365b47', dark: '#254335', light: '#e5efe6'},
-    secondary: {main: '#946222'},
-    background: {default: '#f6f7f2', paper: '#fff'},
-    text: {primary: '#18271f', secondary: '#57665c'},
-    divider: '#dce4da',
+    primary: {main: '#286cae', dark: '#1c5793', light: '#e5f2ff'},
+    secondary: {main: '#5b82a8'},
+    background: {default: '#f3f8ff', paper: '#fff'},
+    text: {primary: '#172c43', secondary: '#61778d'},
+    divider: '#d6e4f2',
   },
   shape: {borderRadius: 12},
   typography: {
@@ -55,7 +56,7 @@ const theme = createTheme({
       defaultProps: {disableElevation: true},
       styleOverrides: {root: {minHeight: 40, borderRadius: 8}},
     },
-    MuiPaper: {styleOverrides: {outlined: {borderColor: '#dce4da'}}},
+    MuiPaper: {styleOverrides: {outlined: {borderColor: '#d6e4f2'}}},
     MuiOutlinedInput: {styleOverrides: {root: {borderRadius: 8, backgroundColor: '#fff'}}},
   },
 })
@@ -199,9 +200,8 @@ function LiveApplication() {
             gap: 1,
             flexWrap: 'wrap',
             py: 1,
-            maxWidth: 1360,
             width: '100%',
-            mx: 'auto',
+            mx: 0,
             '& [aria-current="page"]': {bgcolor: 'primary.light', color: 'primary.dark'},
           }}
         >
@@ -233,7 +233,7 @@ function LiveApplication() {
         <CoreLms />
       </div>
       {section === 'ai' && (
-        <main className="shell">
+        <main className="shell ai-shell">
           <Typography variant="h4" component="h1" fontWeight={800} mb={3}>
             Provider configuration
           </Typography>
@@ -275,6 +275,23 @@ function LiveApplication() {
             </div>
             <small>The key remains in browser memory only.</small>
           </Paper>
+
+          {!activeKey && (
+            <Panel className="panel ai-sample-panel" aria-label="Sample AI providers">
+              <h2>Sample provider preview</h2>
+              <p>Illustrative records only. No credentials or live configuration are loaded.</p>
+              <div className="ai-preview-metrics">
+                <div><span>Example providers</span><strong>{demoProviders.length}</strong><small>Not connected</small></div>
+                <div><span>Live credentials</span><strong>0</strong><small>Never shown in preview</small></div>
+                <div><span>Preview changes</span><strong>0</strong><small>Read-only by design</small></div>
+              </div>
+              <div className="ai-preview-grid">
+                <section aria-label="Illustrative provider list"><h3>Provider types</h3><ul className="providers">{demoProviders.map((provider) => <li key={provider.name} className="ai-sample-provider"><span><strong>{provider.name}</strong><small>{provider.type}</small></span><span className="badge">{provider.status}</span></li>)}</ul></section>
+                <aside><h3>Safe configuration</h3><p>Use the migration administrator key to read real providers. Saved credential values are not returned by the API.</p><p>Writes also require explicit API opt-in and a test database.</p></aside>
+              </div>
+              <div className="ai-preview-steps"><h3>Configuration workflow</h3><div><span><b>01</b><strong>Authenticate</strong><small>Load the provider list with the administrator key.</small></span><span><b>02</b><strong>Review fields</strong><small>Inspect supported types and their editable settings.</small></span><span><b>03</b><strong>Save carefully</strong><small>Changes are guarded by write enablement and stale-edit checks.</small></span></div></div>
+            </Panel>
+          )}
 
           {error && <Alert severity="error">{error}</Alert>}
           {loading && <LinearProgress aria-label="Loading providers" />}
