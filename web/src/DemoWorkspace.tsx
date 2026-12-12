@@ -1,6 +1,7 @@
 import {useState, type ReactNode} from 'react'
 import {demoActivityCount, demoChoiceOptions, demoCompletion, demoCourses, demoFeedback, demoForumDiscussion, demoGlossaryEntries, demoLearner, demoNotifications, demoQuizAttempt, type DemoActivity} from './demoData'
 import DemoFeaturePages from './DemoFeaturePages'
+import DemoCourseCard from './DemoCourseCard'
 import {demoNav, demoNavGroups, type DemoFeature, type DemoRole} from './demoNavigation'
 import DashboardRoundedIcon from '@mui/icons-material/DashboardRounded'
 import MenuBookRoundedIcon from '@mui/icons-material/MenuBookRounded'
@@ -139,14 +140,7 @@ export default function DemoWorkspace({onSignIn}: {onSignIn: () => void}) {
 
             <div className="demo-section-heading"><h2>My courses</h2><span>{demoCourses.length} courses</span></div>
             <div className="demo-course-grid">
-              {demoCourses.map((item) => (
-                <button key={item.id} className={`demo-course-card demo-accent-${item.accent}`} onClick={() => openCourse(item.id)}>
-                  <span className="demo-pill">{item.subject}</span>
-                  <strong>{item.title}</strong>
-                  <span className="demo-course-summary">{item.summary}</span>
-                  <span className="demo-course-meta">{item.sections.length} {item.sections.length === 1 ? 'section' : 'sections'} · {demoActivityCount(item)} activities <span aria-hidden="true">→</span></span>
-                </button>
-              ))}
+              {demoCourses.map((item) => <DemoCourseCard key={item.id} course={item} onOpen={openCourse} />)}
             </div>
 
             <div className="demo-overview-bottom">
@@ -179,9 +173,11 @@ export default function DemoWorkspace({onSignIn}: {onSignIn: () => void}) {
             <h1>{course.title}</h1>
             <p className="demo-lead">{course.summary}</p>
             <section className="demo-course-banner" aria-label="Course overview">
-              <span className="demo-hero-tag">COURSE OVERVIEW</span>
-              <h2>Learn one activity at a time.</h2>
-              <p>{course.sections.length} {course.sections.length === 1 ? 'section' : 'sections'} · {demoActivityCount(course)} activities</p>
+              <div className="demo-course-banner-copy"><span className="demo-hero-tag">COURSE OVERVIEW</span>
+                <h2>Learn one activity at a time.</h2>
+                <p>{course.sections.length} {course.sections.length === 1 ? 'section' : 'sections'} · {demoActivityCount(course)} activities · Taught by {course.instructor}</p>
+              </div>
+              <img src={course.image} alt="" />
             </section>
             <div className="demo-section-heading"><h2>Course content</h2><span>All sections</span></div>
             <div className="demo-course-layout">

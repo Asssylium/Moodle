@@ -13,6 +13,7 @@ import {
   demoUsers,
 } from './demoData'
 import {demoNav, type DemoFeature, type DemoRole} from './demoNavigation'
+import DemoCourseCard from './DemoCourseCard'
 
 const descriptions: Record<DemoFeature, string> = {
   courses: 'Browse the courses available to this sample learner.',
@@ -56,7 +57,7 @@ export default function DemoFeaturePages({feature, role, onOpenCourse, onOpenAct
       {feature === 'courses' && (
         <>
           <div className="demo-metric-grid"><div><span>Courses</span><strong>{demoCourses.length}</strong><small>In the sample catalog</small></div><div><span>Sections</span><strong>{demoCourses.reduce((count, course) => count + course.sections.length, 0)}</strong><small>Organized learning units</small></div><div><span>Activities</span><strong>{activities.length}</strong><small>Across all courses</small></div></div>
-          <div className="demo-course-grid demo-feature-courses">{demoCourses.map((course) => <button key={course.id} className={`demo-course-card demo-accent-${course.accent}`} onClick={() => onOpenCourse(course.id)}><span className="demo-pill">{course.subject}</span><strong>{course.title}</strong><span className="demo-course-summary">{course.summary}</span><span className="demo-course-meta">{course.sections.length} {course.sections.length === 1 ? 'section' : 'sections'} · {demoActivityCount(course)} activities <span aria-hidden="true">→</span></span></button>)}</div>
+          <div className="demo-course-grid demo-feature-courses">{demoCourses.map((course) => <DemoCourseCard key={course.id} course={course} onOpen={onOpenCourse} />)}</div>
           <section className="demo-feature-panel demo-secondary-section"><div className="demo-panel-heading"><h2>Course pathways</h2><span>Section overview</span></div><div className="demo-profile-course-grid">{demoCourses.map((course) => <div className="demo-pathway" key={course.id}><strong>{course.title}</strong>{course.sections.map((section) => <button key={section.id} onClick={() => onOpenCourse(course.id)}><span>{section.number === 0 ? 'General' : `Week ${section.number}`}</span>{section.title}<span aria-hidden="true">→</span></button>)}</div>)}</div></section>
         </>
       )}

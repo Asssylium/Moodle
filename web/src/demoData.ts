@@ -19,6 +19,8 @@ export type DemoCourse = {
   summary: string
   subject: string
   accent: string
+  image: string
+  instructor: string
   sections: DemoSection[]
 }
 
@@ -33,6 +35,8 @@ export const demoCourses: DemoCourse[] = [
     summary: 'Turn user observations into clearer, more accessible digital products.',
     subject: 'Design',
     accent: 'green',
+    image: '/demo/interaction-design.jpg',
+    instructor: 'Maya Chen',
     sections: [
       {
         id: 201,
@@ -72,6 +76,8 @@ export const demoCourses: DemoCourse[] = [
     summary: 'Read charts, spot misleading comparisons, and explain findings with confidence.',
     subject: 'Data',
     accent: 'blue',
+    image: '/demo/data-literacy.jpg',
+    instructor: 'Maya Chen',
     sections: [
       {
         id: 204,
@@ -91,6 +97,8 @@ export const demoCourses: DemoCourse[] = [
     summary: 'Use plain language and clear structure to make online content easier to scan.',
     subject: 'Writing',
     accent: 'clay',
+    image: '/demo/writing-for-the-web.jpg',
+    instructor: 'Maya Chen',
     sections: [
       {
         id: 205,
